@@ -1,0 +1,53 @@
+<launch>
+  <!-- Shows the vehicles and obstacles of /server/display_out (display_info_msgs) in CARLA 0.10.0 and
+       optionally moves the spectator with a vehicle or to an infra. Never ticks the world. -->
+  <!-- Reads host and port from share/kiapi_carla_bridge/config/010/<vehicle>/<network>.yaml. -->
+  <arg name="network" default="default" description="Param file stem: default | wifi | wired | ..."/>
+  <arg name="vehicle" default="ioniq5" description="Bridge config vehicle folder: ioniq5 | mkz | ..."/>
+  <arg name="params_file" default="$(find-pkg-share kiapi_carla_bridge)/config/010/$(var vehicle)/$(var network).yaml"
+       description="Full path of the bridge config, instead of network/vehicle"/>
+
+  <!-- Empty arguments keep the value from the config file or the node default. -->
+  <arg name="host" default="" description="IP of the CARLA server"/>
+  <arg name="port" default="" description="RPC port of the CARLA server"/>
+  <arg name="input_topic" default="/server/display_out" description="display_info_msgs/DisplayInfoTransmit topic"/>
+  <arg name="display_config_file" default="teleoperation/teleop_display.yaml"
+       description="Display items on/off, vehicle model per vehicle_id and camera pose per infra_id; relative to share/kiapi_carla_bridge/config"/>
+  <arg name="exclude_vehicle_ids" default="" description="vehicle_ids not to display, e.g. '3,5'"/>
+  <arg name="utm_origin" default="" description="'easting,northing' of the CARLA origin in UTM52N (default: OpenDRIVE header)"/>
+
+  <arg name="camera_mode" default="none" description="Spectator: none | vehicle | infra | manual (carla_gui buttons)"/>
+  <arg name="camera_target_id" default="0" description="vehicle_id (camera_mode vehicle) or infra_id (camera_mode infra)"/>
+  <!-- View of camera_mode vehicle: defaults are in the config file (camera_view, chase_*, top_*, view_yaw_offset). -->
+  <arg name="camera_view" default="" description="camera_mode vehicle: chase | top"/>
+  <arg name="chase_distance" default="" description="chase view: distance behind the vehicle [m]"/>
+  <arg name="chase_height" default="" description="chase view: height above the vehicle [m]"/>
+  <arg name="chase_pitch" default="" description="chase view: camera pitch [deg]"/>
+  <arg name="top_height" default="" description="top view: height above the vehicle [m]"/>
+  <arg name="top_follow_yaw" default="" description="top view: rotate with the vehicle heading"/>
+  <arg name="view_yaw_offset" default="" description="orbit around the vehicle (chase) / view rotation (top) [deg]"/>
+
+  <!-- XML params cannot be conditional: an empty argument is written to unset.<name> instead,
+       which leaves <name> untouched. -->
+  <node pkg="kiapi_carla_bridge" exec="carla_teleop_display_010" name="teleop_display" namespace="teleoperation"
+        output="screen">
+    <param from="$(var params_file)"/>
+    <param name="$(eval '&quot;host&quot; if &quot;$(var host)&quot; else &quot;unset.host&quot;')" value="$(var host)"/>
+    <param name="$(eval '&quot;port&quot; if &quot;$(var port)&quot; else &quot;unset.port&quot;')" value="$(var port)"/>
+    <param name="$(eval '&quot;exclude_vehicle_ids&quot; if &quot;$(var exclude_vehicle_ids)&quot; else &quot;unset.exclude_vehicle_ids&quot;')"
+           value="$(var exclude_vehicle_ids)"/>
+    <param name="$(eval '&quot;utm_origin&quot; if &quot;$(var utm_origin)&quot; else &quot;unset.utm_origin&quot;')"
+           value="$(var utm_origin)"/>
+    <param name="input_topic" value="$(var input_topic)"/>
+    <param name="display_config_file" value="$(var display_config_file)"/>
+    <param name="camera_mode" value="$(var camera_mode)"/>
+    <param name="camera_target_id" value="$(var camera_target_id)"/>
+    <param name="$(eval '&quot;camera_view&quot; if &quot;$(var camera_view)&quot; else &quot;unset.camera_view&quot;')" value="$(var camera_view)"/>
+    <param name="$(eval '&quot;chase_distance&quot; if &quot;$(var chase_distance)&quot; else &quot;unset.chase_distance&quot;')" value="$(var chase_distance)"/>
+    <param name="$(eval '&quot;chase_height&quot; if &quot;$(var chase_height)&quot; else &quot;unset.chase_height&quot;')" value="$(var chase_height)"/>
+    <param name="$(eval '&quot;chase_pitch&quot; if &quot;$(var chase_pitch)&quot; else &quot;unset.chase_pitch&quot;')" value="$(var chase_pitch)"/>
+    <param name="$(eval '&quot;top_height&quot; if &quot;$(var top_height)&quot; else &quot;unset.top_height&quot;')" value="$(var top_height)"/>
+    <param name="$(eval '&quot;top_follow_yaw&quot; if &quot;$(var top_follow_yaw)&quot; else &quot;unset.top_follow_yaw&quot;')" value="$(var top_follow_yaw)"/>
+    <param name="$(eval '&quot;view_yaw_offset&quot; if &quot;$(var view_yaw_offset)&quot; else &quot;unset.view_yaw_offset&quot;')" value="$(var view_yaw_offset)"/>
+  </node>
+</launch>

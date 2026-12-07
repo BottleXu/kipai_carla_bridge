@@ -1,0 +1,64 @@
+# CARLA 0.10.0 default config for vehicle.kiapi.ioniq_q (no sensors).
+# Host: 192.168.13.45. Map KIAPI.
+# Select with: ros2 launch kiapi_carla_bridge kiapi_carla_bridge.launch.xml vehicle:=ioniq_q network:=default
+/**:
+  ros__parameters:
+    host: "192.168.13.45"
+    port: 2000
+    timeout: 10.0
+    town: "KIAPI"
+
+    fixed_delta_seconds: 0.05
+    real_time_factor: 1.0
+    tick_timeout: 10.0
+    sensor_timeout: 1.0
+
+    role_name: "ego_vehicle"
+    vehicle_filter: "vehicle.kiapi.ioniq_q"
+    spawn_point_index: 25
+
+    enable_control: true
+    cmd_timeout: 0.5
+    wait_for_command: false
+
+    mode:
+      operation: "own"
+      transform: "publish"
+      attach:
+        sensors: "spawn"
+        timeout: 30.0
+      publish:
+        select: "direct"
+        map_projector_info: "osm/kiapi_260107/map_projector_info.yaml"
+      subscribe:
+        select: "autoware"
+        stale_timeout: 1.0
+        z_offset: 0.0
+        autoware:
+          topic: "/localization/kinematic_state"
+          map_frame: "osm"
+          map_projector_info: "osm/kiapi_260107/map_projector_info.yaml"
+          grid_convergence: true
+          offset_x: 0.0
+        teleop:
+          topic: "/server/display_out"
+          vehicle_id: 1
+          offset_x: 0.0
+          heading_offset_deg: 0.0
+          utm_origin: ""
+
+    view: "chase"
+    camera_view: "chase"
+    chase_distance: 8.0
+    chase_height: 3.0
+    chase_pitch: -15.0
+    top_height: 50.0
+    top_follow_yaw: false
+    view_yaw_offset: 0.0
+
+    num_vehicles: 0
+    num_walkers: 0
+    tm_port: 8000
+    seed: -1
+
+    # No sensors (omit sensor_names / sensors for an empty kit).

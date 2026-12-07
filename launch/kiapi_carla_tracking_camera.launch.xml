@@ -1,0 +1,44 @@
+<launch>
+  <!-- Moves the CARLA spectator (server window view) with the ego vehicle. -->
+  <!-- Must match the installed carla Python client (scripts/install_carla_client.sh). -->
+  <!-- Reads host, port and role_name from the bridge config (010: <vehicle>/<network>.yaml). -->
+  <arg name="version" default="010" description="CARLA version: 010 (UE5 0.10.0/1.0) | 916 (0.9.16)"/>
+  <arg name="network" default="$(eval '&quot;default&quot; if &quot;$(var version)&quot; == &quot;010&quot; else &quot;wired&quot;')"
+       description="Param file stem (010) or network prefix (916)"/>
+  <arg name="vehicle" default="$(eval '&quot;model3&quot; if &quot;$(var version)&quot; == &quot;916&quot; else &quot;ioniq5&quot;')"
+       description="Vehicle folder (010) or name (916)"/>
+  <arg name="exec_suffix" default="$(eval '&quot;&quot; if &quot;$(var version)&quot; == &quot;916&quot; else &quot;_$(var version)&quot;')"/>
+  <arg name="config" default="$(eval '&quot;$(var vehicle)/$(var network)&quot; if &quot;$(var version)&quot; == &quot;010&quot; else &quot;$(var network)_$(var vehicle)&quot;')"/>
+  <arg name="params_file" default="$(find-pkg-share kiapi_carla_bridge)/config/$(var version)/$(var config).yaml"
+       description="Full path of the config, instead of version/network/vehicle"/>
+
+  <!-- Empty arguments keep the value from the config file. -->
+  <arg name="host" default="" description="IP of the CARLA server"/>
+  <arg name="port" default="" description="RPC port of the CARLA server"/>
+  <arg name="role_name" default="" description="role_name of the vehicle to follow"/>
+
+  <!-- View: defaults are in the config file (view, chase_*, top_*, view_yaw_offset). -->
+  <arg name="view" default="" description="top (look down) | chase (behind the vehicle) | free (leave the spectator alone, 010)"/>
+  <arg name="top_height" default="" description="top view: height above the vehicle [m]"/>
+  <arg name="top_follow_yaw" default="" description="top view: rotate with the vehicle heading"/>
+  <arg name="chase_distance" default="" description="chase view: distance behind the vehicle [m]"/>
+  <arg name="chase_height" default="" description="chase view: height above the vehicle [m]"/>
+  <arg name="chase_pitch" default="" description="chase view: camera pitch [deg]"/>
+  <arg name="view_yaw_offset" default="" description="orbit around the vehicle (chase) / view rotation (top) [deg] (010)"/>
+
+  <!-- XML params cannot be conditional: an empty argument is written to unset.<name> instead,
+       which leaves <name> from the config file untouched. -->
+  <node pkg="kiapi_carla_bridge" exec="carla_simple_tracking_camera$(var exec_suffix)" name="carla_simple_tracking_camera" output="screen">
+    <param from="$(var params_file)"/>
+    <param name="$(eval '&quot;host&quot; if &quot;$(var host)&quot; else &quot;unset.host&quot;')" value="$(var host)"/>
+    <param name="$(eval '&quot;port&quot; if &quot;$(var port)&quot; else &quot;unset.port&quot;')" value="$(var port)"/>
+    <param name="$(eval '&quot;role_name&quot; if &quot;$(var role_name)&quot; else &quot;unset.role_name&quot;')" value="$(var role_name)"/>
+    <param name="$(eval '&quot;view&quot; if &quot;$(var view)&quot; else &quot;unset.view&quot;')" value="$(var view)"/>
+    <param name="$(eval '&quot;top_height&quot; if &quot;$(var top_height)&quot; else &quot;unset.top_height&quot;')" value="$(var top_height)"/>
+    <param name="$(eval '&quot;top_follow_yaw&quot; if &quot;$(var top_follow_yaw)&quot; else &quot;unset.top_follow_yaw&quot;')" value="$(var top_follow_yaw)"/>
+    <param name="$(eval '&quot;chase_distance&quot; if &quot;$(var chase_distance)&quot; else &quot;unset.chase_distance&quot;')" value="$(var chase_distance)"/>
+    <param name="$(eval '&quot;chase_height&quot; if &quot;$(var chase_height)&quot; else &quot;unset.chase_height&quot;')" value="$(var chase_height)"/>
+    <param name="$(eval '&quot;chase_pitch&quot; if &quot;$(var chase_pitch)&quot; else &quot;unset.chase_pitch&quot;')" value="$(var chase_pitch)"/>
+    <param name="$(eval '&quot;view_yaw_offset&quot; if &quot;$(var view_yaw_offset)&quot; else &quot;unset.view_yaw_offset&quot;')" value="$(var view_yaw_offset)"/>
+  </node>
+</launch>

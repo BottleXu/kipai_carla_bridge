@@ -1,0 +1,29 @@
+# docker compose -f docker/compose.yaml build
+# docker compose -f docker/compose.yaml run --rm bridge                              # default launch
+# docker compose -f docker/compose.yaml run --rm bridge ros2 launch kiapi_carla_bridge \
+#     kiapi_carla_bridge.launch.xml gui:=true                                        # GUI: xhost +local:docker
+# docker compose -f docker/compose.yaml run --rm bridge bash
+services:
+  bridge:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+      additional_contexts:
+        display_info_msgs: ../../display_info_msgs
+      args:
+        CARLA_VERSION: ${CARLA_VERSION:-1.0}
+    image: kiapi/carla_bridge:1.0.0
+    # Host network: CARLA RPC/streaming ports and ROS 2 DDS with the host; host IPC for DDS shared memory.
+    network_mode: host
+    ipc: host
+    tty: true
+    stdin_open: true
+    environment:
+      - DISPLAY=${DISPLAY:-:0}
+      - ROS_DOMAIN_ID=${ROS_DOMAIN_ID:-0}
+      - ROS_LOCALHOST_ONLY=${ROS_LOCALHOST_ONLY:-0}
+      - RMW_IMPLEMENTATION=${RMW_IMPLEMENTATION:-rmw_cyclonedds_cpp}
+    volumes:
+      - /tmp/.X11-unix:/tmp/.X11-unix:rw
+      # Host CycloneDDS config (a plain file path in CYCLONEDDS_URI), else the image default.
+      - ${CYCLONEDDS_URI:-./cyclonedds.xml}:/etc/cyclonedds/cyclonedds.xml:ro

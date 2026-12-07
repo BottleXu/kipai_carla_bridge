@@ -1,0 +1,87 @@
+# Display config of carla_autoware_display_010 (plain YAML, not ROS parameters).
+# Select with: ros2 launch kiapi_carla_bridge kiapi_carla_autoware_display.launch.xml display_config_file:=<path>
+# Relative paths are resolved against share/kiapi_carla_bridge/config.
+# The node rereads this file when it changes (checked every 0.5 s): display items switch at once, a changed
+# ego model respawns the ego vehicle, changed object models respawn the object actors.
+
+# What to draw in CARLA (true / false). Missing items keep the value shown here.
+display:
+  ego: true                       # ego vehicle actor (off: no actor; camera_mode ego still follows the pose)
+  ego_label: false                 # "autoware ego  <km/h>" above the ego vehicle
+  ego_heading: false              # cyan arrow of the received heading (compare with the model / RViz2)
+  ego_trail: false                # driven path (green line, kept for trail_life_time)
+  object_actors: true             # one actor per tracked object (blueprint from object_models below)
+  object_box: false                # box of each object, colored by classification (object_colors)
+  object_arrow: false              # heading arrow (none if the orientation is unavailable, a line if its sign is unknown)
+  object_label: false             # "<class> <id>  <km/h>" above each object
+  stationary_dim: true            # stationary objects (is_stationary) in a dimmer color
+  trajectory: true                # local trajectory of the planning (line on the road)
+  trajectory_velocity_color: true # color by velocity as the Autoware RViz (style trajectory color_min/mid/max); off: color
+  trajectory_stop_point: true     # red bar at the first point with zero velocity
+  trajectory_labels: false        # velocity labels every trajectory_label_interval meters
+  trajectory_bounds: false        # lines at +-width / 2 of the ego model on both sides
+  route_bounds: true              # lane bounds of the planner route (route_topic, diffusion planner route_marker)
+
+# Ego vehicle (/localization/kinematic_state, Autoware base_link = rear axle center).
+#   blueprint: CARLA blueprint id; must be on the server
+#   offset_x:  base_link -> CARLA actor origin, forward [m] (vehicle.kiapi.ioniq5: 1.484)
+#   width:     vehicle width for trajectory_bounds [m] (real ioniq5: 1.896)
+#   color:     optional blueprint attribute "r,g,b"
+ego_model:
+  blueprint: "vehicle.kiapi.ioniq5"
+  offset_x: 1.484
+  width: 1.896
+  color: null
+
+# Object classification -> CARLA blueprint of the object actor (physics off, moved with every message).
+# null draws the box only. Blueprints that are not on the server fall back to null with a warning.
+# CARLA 0.10.0 has no two-wheelers; its walkers are walker.pedestrian.0015 - 0052.
+object_models:
+  unknown: null
+  car: "vehicle.lincoln.mkz"
+  truck: "vehicle.carlacola.actors"
+  bus: "vehicle.fuso.mitsubishi"
+  trailer: "vehicle.carlacola.actors"
+  motorcycle: null
+  bicycle: null
+  pedestrian: "walker.pedestrian.0015"
+  animal: null
+  hazard: null
+  over_drivable: null
+  under_drivable: null
+
+# Object classification -> box / arrow color "r,g,b".
+object_colors:
+  unknown: "200,200,200"
+  car: "0,200,255"
+  truck: "0,128,255"
+  bus: "0,128,255"
+  trailer: "0,128,255"
+  motorcycle: "255,128,255"
+  bicycle: "255,128,255"
+  pedestrian: "255,64,64"
+  animal: "255,160,0"
+  hazard: "255,255,0"
+  over_drivable: "128,255,128"
+  under_drivable: "128,255,128"
+
+# Drawing style (CARLA debug draw: lines, arrows, boxes, points and text; no filled shapes).
+# Missing items and fields keep the values shown here.
+#   thickness:  line width [m] (dotted: point size)
+#   arrow_size: arrow head size [m]
+#   color:      "r,g,b"
+#   line:       solid / dashed (dash [m] drawn, gap [m] skipped) / dotted (a point every gap [m])
+style:
+  text: {color: "255,255,255"}                            # ego_label, object_label, trajectory_labels
+  ego_heading: {thickness: 0.15, arrow_size: 0.5, length: 5.0, color: "0,255,255"}
+  ego_trail: {thickness: 0.1, color: "0,255,0", line: solid, dash: 1.0, gap: 1.0}
+  object_box: {thickness: 0.1}                            # color: object_colors
+  object_arrow: {thickness: 0.1, arrow_size: 0.3}         # color: object_colors
+  stationary_dim: {factor: 0.5}                           # color scale of stationary objects (0 - 1)
+  # color_min (0) -> color_mid (trajectory_max_speed / 2) -> color_max (trajectory_max_speed, default 10.8 km/h =
+  # 3 m/s): the Autoware RViz path colors; color: trajectory_velocity_color off
+  trajectory: {thickness: 0.15, color: "0,255,0", color_min: "63,46,227", color_mid: "32,138,174",
+               color_max: "0,230,120", line: solid, dash: 1.0, gap: 1.0}
+  trajectory_bounds: {thickness: 0.05, color: "255,255,255", line: solid, dash: 1.0, gap: 1.0}
+  trajectory_stop_point: {thickness: 0.3, height: 2.0, color: "255,0,0"}
+  route_bounds: {thickness: 0.15, color: "150,90,0", line: solid, dash: 1.0, gap: 1.0}  # diffusion planner color

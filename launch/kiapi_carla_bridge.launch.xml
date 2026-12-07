@@ -1,0 +1,99 @@
+<launch>
+  <!-- Config path:
+       010: share/.../config/010/<vehicle>/<network>[_guest].yaml (e.g. ioniq5/default.yaml, mkz/wifi_guest.yaml)
+       916: share/.../config/916/<network>_<vehicle>.yaml (e.g. wifi_model3.yaml) -->
+  <!-- Must match the installed carla Python client (scripts/install_carla_client.sh). -->
+  <arg name="version" default="010" description="CARLA version: 010 (UE5 0.10.0/1.0) | 916 (0.9.16)"/>
+  <arg name="network" default="$(eval '&quot;default&quot; if &quot;$(var version)&quot; == &quot;010&quot; else &quot;wifi&quot;')"
+       description="Param file stem under the vehicle folder (010: default|wifi|wired|...) or network prefix (916: wifi|wired)"/>
+  <arg name="vehicle" default="$(eval '&quot;model3&quot; if &quot;$(var version)&quot; == &quot;916&quot; else &quot;ioniq5&quot;')"
+       description="Vehicle folder (010) or name (916): ioniq5|mkz|mustang|... (010), model3 (916)"/>
+
+  <!-- Mode select keys of the config block mode; empty keeps the config value. -->
+  <arg name="operation_mode" default=""
+       description="mode.operation: own | attach | passive_attach | guest (guest: joins a server another bridge ticks, reads the _guest config, see docs/guest_mode.md)"/>
+  <arg name="transform_mode" default="" description="mode.transform: publish | subscribe (010) | none"/>
+  <arg name="publish_mode" default=""
+       description="mode.publish.select: direct (map) | evaluate (carla_truth) | gnss (map in UTM52N) | osm_based_gnss (map in the OSM map frame of map_projector_info) | truth_utm, osm_based_truth (like gnss, osm_based_gnss with the ground truth position, no GNSS sensor)"/>
+  <arg name="subscribe_source" default="" description="mode.subscribe.select: autoware | teleop"/>
+  <arg name="attach_sensors" default="" description="mode.attach.sensors: spawn | existing"/>
+  <arg name="vehicle_id" default="" description="mode.subscribe.teleop.vehicle_id: teleop vehicle to follow"/>
+
+  <arg name="guest" default="$(eval '&quot;true&quot; if &quot;$(var operation_mode)&quot;.strip().lower() == &quot;guest&quot; else &quot;false&quot;')"/>
+  <arg name="exec_suffix" default="$(eval '&quot;&quot; if &quot;$(var version)&quot; == &quot;916&quot; else &quot;_$(var version)&quot;')"/>
+  <arg name="param_stem" default="$(var network)$(eval '&quot;_guest&quot; if &quot;$(var guest)&quot; == &quot;true&quot; else &quot;&quot;')"/>
+  <arg name="config" default="$(eval '&quot;$(var vehicle)/$(var param_stem)&quot; if &quot;$(var version)&quot; == &quot;010&quot; else &quot;$(var network)_$(var vehicle)&quot;')"/>
+  <arg name="params_file" default="$(find-pkg-share kiapi_carla_bridge)/config/$(var version)/$(var config).yaml" description="Full path of the config, instead of version/network/vehicle/operation_mode"/>
+  <!-- Topics (/carla/<role_name>/..., /clock, /tf) are absolute and stay where they are; the
+       namespace only keeps the node names of several bridges in one ROS domain apart. -->
+  <arg name="namespace" default="$(eval '&quot;guest&quot; if &quot;$(var guest)&quot; == &quot;true&quot; else &quot;&quot;')"
+       description="ROS namespace of the nodes, unique per bridge in the same ROS domain (default guest with operation_mode guest)"/>
+
+  <!-- Empty arguments keep the value from the config file. -->
+  <arg name="host" default="" description="IP of the CARLA server"/>
+  <arg name="port" default="" description="RPC port of the CARLA server (sensor streaming uses port+1)"/>
+  <arg name="town" default="" description="Map to load (only with operation_mode own)"/>
+  <arg name="role_name" default="" description="role_name of the ego vehicle, unique on the server"/>
+  <arg name="spawn_point_index" default="" description="Map spawn point of the ego vehicle"/>
+  <arg name="num_vehicles" default="" description="Number of NPC vehicles"/>
+  <arg name="num_walkers" default="" description="Number of NPC walkers"/>
+  <arg name="enable_control" default="" description="Apply vehicle_control_cmd to CARLA"/>
+
+  <!-- The server has one spectator, which belongs to the host. -->
+  <arg name="tracking_camera" default="$(eval '&quot;false&quot; if &quot;$(var guest)&quot; == &quot;true&quot; else &quot;true&quot;')"
+       description="Also move the CARLA spectator with the ego vehicle (default false with operation_mode guest)"/>
+  <arg name="tracking_view" default="" description="tracking_camera view: top | chase (default: view of the config file)"/>
+  <arg name="gui" default="false" description="Also open carla_gui, the spawn pose GUI (CARLA 0.10.0 only)"/>
+  <arg name="teleop_display" default="false"
+       description="Also show the vehicles and obstacles of /server/display_out (CARLA 0.10.0 only, kiapi_carla_teleop_display.launch.xml)"/>
+
+  <!-- XML params cannot be conditional: an empty argument is written to unset.<name> instead,
+       which leaves <name> from the config file untouched. -->
+  <node pkg="kiapi_carla_bridge" exec="carla_simple_bridge_node$(var exec_suffix)" name="carla_simple_bridge"
+        namespace="$(var namespace)" output="screen">
+    <param from="$(var params_file)"/>
+    <param name="use_sim_time" value="true"/>
+    <param name="$(eval '&quot;host&quot; if &quot;$(var host)&quot; else &quot;unset.host&quot;')" value="$(var host)"/>
+    <param name="$(eval '&quot;port&quot; if &quot;$(var port)&quot; else &quot;unset.port&quot;')" value="$(var port)"/>
+    <param name="$(eval '&quot;town&quot; if &quot;$(var town)&quot; else &quot;unset.town&quot;')" value="$(var town)"/>
+    <param name="$(eval '&quot;role_name&quot; if &quot;$(var role_name)&quot; else &quot;unset.role_name&quot;')" value="$(var role_name)"/>
+    <param name="$(eval '&quot;spawn_point_index&quot; if &quot;$(var spawn_point_index)&quot; else &quot;unset.spawn_point_index&quot;')" value="$(var spawn_point_index)"/>
+    <param name="$(eval '&quot;num_vehicles&quot; if &quot;$(var num_vehicles)&quot; else &quot;unset.num_vehicles&quot;')" value="$(var num_vehicles)"/>
+    <param name="$(eval '&quot;num_walkers&quot; if &quot;$(var num_walkers)&quot; else &quot;unset.num_walkers&quot;')" value="$(var num_walkers)"/>
+    <param name="$(eval '&quot;enable_control&quot; if &quot;$(var enable_control)&quot; else &quot;unset.enable_control&quot;')" value="$(var enable_control)"/>
+    <param name="$(eval '&quot;mode.operation&quot; if &quot;$(var operation_mode)&quot; else &quot;unset.mode.operation&quot;')" value="$(var operation_mode)"/>
+    <param name="$(eval '&quot;mode.transform&quot; if &quot;$(var transform_mode)&quot; else &quot;unset.mode.transform&quot;')" value="$(var transform_mode)"/>
+    <param name="$(eval '&quot;mode.publish.select&quot; if &quot;$(var publish_mode)&quot; else &quot;unset.mode.publish.select&quot;')" value="$(var publish_mode)"/>
+    <param name="$(eval '&quot;mode.subscribe.select&quot; if &quot;$(var subscribe_source)&quot; else &quot;unset.mode.subscribe.select&quot;')" value="$(var subscribe_source)"/>
+    <param name="$(eval '&quot;mode.attach.sensors&quot; if &quot;$(var attach_sensors)&quot; else &quot;unset.mode.attach.sensors&quot;')" value="$(var attach_sensors)"/>
+    <param name="$(eval '&quot;mode.subscribe.teleop.vehicle_id&quot; if &quot;$(var vehicle_id)&quot; else &quot;unset.mode.subscribe.teleop.vehicle_id&quot;')" value="$(var vehicle_id)"/>
+    <!-- A guest never touches the host's tick, world settings, map or NPC traffic, whatever the
+         config and the arguments above say. -->
+    <param name="$(eval '&quot;mode.operation&quot; if &quot;$(var guest)&quot; == &quot;true&quot; else &quot;unset.guest.operation&quot;')" value="guest"/>
+    <param name="$(eval '&quot;num_vehicles&quot; if &quot;$(var guest)&quot; == &quot;true&quot; else &quot;unset.guest.num_vehicles&quot;')" value="0"/>
+    <param name="$(eval '&quot;num_walkers&quot; if &quot;$(var guest)&quot; == &quot;true&quot; else &quot;unset.guest.num_walkers&quot;')" value="0"/>
+  </node>
+
+  <!-- Reads host, port and role_name from the same config file as the bridge. -->
+  <node pkg="kiapi_carla_bridge" exec="carla_simple_tracking_camera$(var exec_suffix)" name="carla_simple_tracking_camera"
+        namespace="$(var namespace)" output="screen" if="$(var tracking_camera)">
+    <param from="$(var params_file)"/>
+    <param name="$(eval '&quot;host&quot; if &quot;$(var host)&quot; else &quot;unset.host&quot;')" value="$(var host)"/>
+    <param name="$(eval '&quot;port&quot; if &quot;$(var port)&quot; else &quot;unset.port&quot;')" value="$(var port)"/>
+    <param name="$(eval '&quot;role_name&quot; if &quot;$(var role_name)&quot; else &quot;unset.role_name&quot;')" value="$(var role_name)"/>
+    <param name="$(eval '&quot;view&quot; if &quot;$(var tracking_view)&quot; else &quot;unset.view&quot;')" value="$(var tracking_view)"/>
+  </node>
+
+  <!-- Not a ROS node: reads host, port, role_name and vehicle_filter from the same config file. An empty
+       host, port or role_name argument keeps the config value. -->
+  <node pkg="kiapi_carla_bridge" exec="carla_gui" output="screen"
+        if="$(eval '&quot;$(var gui)&quot;.lower() in (&quot;true&quot;, &quot;1&quot;) and &quot;$(var version)&quot; == &quot;010&quot;')"
+        args="--config $(var params_file) --host=$(var host) --port=$(var port) --role-name=$(var role_name)"/>
+
+  <include file="$(find-pkg-share kiapi_carla_bridge)/launch/kiapi_carla_teleop_display.launch.xml"
+           if="$(eval '&quot;$(var teleop_display)&quot;.lower() in (&quot;true&quot;, &quot;1&quot;) and &quot;$(var version)&quot; == &quot;010&quot;')">
+    <arg name="params_file" value="$(var params_file)"/>
+    <arg name="host" value="$(var host)"/>
+    <arg name="port" value="$(var port)"/>
+  </include>
+</launch>

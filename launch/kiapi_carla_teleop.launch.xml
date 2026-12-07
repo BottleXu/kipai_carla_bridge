@@ -1,0 +1,11 @@
+<launch>
+  <!-- ros2 launch does not forward stdin, so the teleop node runs in its own terminal window.
+       To use the current terminal instead: ros2 run kiapi_carla_bridge carla_simple_teleop -->
+  <arg name="role_name" default="ego_vehicle" description="role_name of the ego vehicle to control"/>
+  <arg name="terminal" default="gnome-terminal --wait --" description="Terminal prefix, e.g. 'gnome-terminal --wait --' or 'xterm -e'"/>
+
+  <node pkg="kiapi_carla_bridge" exec="carla_simple_teleop" name="carla_simple_teleop" output="screen"
+        launch-prefix="$(var terminal)">
+    <param name="role_name" value="$(var role_name)"/>
+  </node>
+</launch>
