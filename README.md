@@ -139,6 +139,7 @@ cd ~/3rdparty/carla/carla_ws/src/kiapi_carla_bridge
 cp <CARLA_1.0>/PythonAPI/carla/dist/carla-1.0-cp310-cp310-linux_x86_64.whl docker/
 # 또는 0.10.0: cp .../carla-0.10.0-cp310-cp310-linux_x86_64.whl docker/
 docker compose -f docker/compose.yaml build                 # CARLA_VERSION=0.9.16 이면 0.9.16 클라이언트(PyPI)
+docker compose -f compose.yaml run --rm bridge ros2 run kiapi_carla_bridge carla_gui
 
 docker compose -f docker/compose.yaml run --rm bridge       # 기본 launch (version 010, ioniq5/default)
 docker compose -f docker/compose.yaml run --rm bridge \
@@ -150,7 +151,8 @@ docker compose -f docker/compose.yaml run --rm bridge bash  # ROS 환경이 sour
 - 네트워크와 IPC는 호스트와 공유합니다(`network_mode: host`, `ipc: host`). CARLA 포트와 ROS 2 토픽을
   호스트의 Autoware 등과 그대로 주고받습니다.
 - RMW는 `rmw_cyclonedds_cpp`입니다. 호스트에 `CYCLONEDDS_URI`(파일 경로)가 있으면 그 파일을, 없으면
-  `docker/cyclonedds.xml`(lo, docker0)을 마운트합니다. `ROS_DOMAIN_ID`도 호스트 값을 따릅니다.
+  `docker/cyclonedds.xml`(lo + 선택적 docker0, lo는 `multicast="true"`)을 마운트합니다.
+  `ROS_DOMAIN_ID`도 호스트 값을 따릅니다.
 - 스폰 포즈 GUI(`gui:=true` 또는 `carla_gui`)는 호스트 X 서버에 띄우므로 먼저
   `xhost +local:docker`를 실행하세요. 한글은 NanumGothic으로 표시됩니다.
 - 이미지의 클라이언트 버전과 다른 서버에는 연결할 수 없습니다(UE5 이미지로 `version:=916` 불가).

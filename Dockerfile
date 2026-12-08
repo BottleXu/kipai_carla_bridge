@@ -37,6 +37,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       ros-${ROS_DISTRO}-rmw-cyclonedds-cpp \
       ros-${ROS_DISTRO}-autoware-perception-msgs \
       ros-${ROS_DISTRO}-autoware-planning-msgs \
+      ros-${ROS_DISTRO}-rviz2 \
       iproute2 \
       iputils-ping \
       fonts-nanum \
