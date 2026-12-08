@@ -2,7 +2,7 @@
 <?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
 <package format="3">
   <name>kiapi_carla_bridge</name>
-  <version>1.0.0</version>
+  <version>1.1.0</version>
   <description>Minimal ROS 2 bridge for a (remote) CARLA 1.0 / 0.10.0 (UE5) or 0.9.16 server: spawns an ego vehicle and sensors, publishes sensor_msgs/TF/odometry and applies raw vehicle control commands. Also shows the teleoperation server view (display_info_msgs) and an Autoware vehicle (pose, tracked objects, trajectory) in CARLA UE5.</description>
   <maintainer email="kiapi@todo.todo">kiapi</maintainer>
   <license>MIT</license>

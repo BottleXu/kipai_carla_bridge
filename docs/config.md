@@ -21,7 +21,7 @@ config/
     ioniq5/
       default.yaml     기본 (센서 없음). host 192.168.13.45, KIAPI
       wifi.yaml        저대역폭 센서 (실차 ioniq5 장착)
-      wired.yaml       고대역폭 센서
+      wired.yaml       고대역폭 센서 + Alpamayo2-Edge 6카메라
     mkz/
       default.yaml     센서 없음
       wifi.yaml / wired.yaml / wifi_guest.yaml
@@ -389,9 +389,14 @@ yaw = -yaw_base_link   (deg)
 | 센서 | 실차 링크 (base_link 기준) | `spawn_point` |
 |---|---|---|
 | `lidar` | `velodyne_top` (1.2, 0, 2.066) | `[-0.284, 0.0, 2.095, 0.27, -1.05, 0.0]` (rosbag 보정, 아래 참고) |
-| `rgb_front` | `camera_link` (1.2, 0, 1.5) | `[-0.284, 0.0, 1.5, 0, 0, 0]` |
+| `rgb_front` | `camera_link` (1.2, 0, 1.5) | `ioniq5/wired`: `[0.416, 0.0, 1.65, …]` (Alpamayo 맞춤 +x/+z); `wifi`는 `[-0.284, 0.0, 1.5, …]` |
 | `imu` | `imu_link` (0, 0, 0.8, yaw -89 deg) | `[-1.484, 0.0, 0.8, 0, 0, 89.0]` |
 | `gnss` | `gps_link` (0, 0, 0) | `[-1.484, 0.0, 0.0, 0, 0, 0]` |
+
+`ioniq5/wired`는 위 키트에 Alpamayo2-Edge용 6카메라(`rgb_cross_left`/`rgb_front_wide`/`rgb_cross_right`/
+`rgb_rear_left`/`rgb_rear_right`/`rgb_front_tele`, 1920×1080, FOV 120/70/30)를 추가합니다. PAI
+`sensor_extrinsics.offline`을 FLU→CARLA로 옮긴 뒤 ioniq5 메시 가림을 피하려고 front는 `x+=0.7`,
+`z≈1.65`입니다.
 
 Autoware 쪽 `carla_v0_10_0_kiapi_ioniq5_sensor_kit`은 같은 실차 값과 실차 프레임 이름을 씁니다. 장착
 위치를 바꾸면 양쪽을 같이 바꾸세요.

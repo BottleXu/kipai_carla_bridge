@@ -37,7 +37,7 @@ flowchart LR
 | 항목 | 빌드 | 실행 |
 |---|---|---|
 | ROS 2 Humble (Ubuntu 22.04, Python 3.10) | 필요 | 필요 |
-| `carla_msgs`, `carla_common` (같은 워크스페이스의 `ros-bridge`) | 필요 | 필요 |
+| `carla_msgs`, `carla_common` (같은 워크스페이스의 `ros-bridge`) (https://github.com/carla-simulator/ros-carla-msgs) | 필요 | 필요 |
 | `python3-numpy`, `python3-transforms3d`, `python3-pyproj`, `python3-yaml` | | 필요 |
 | `autoware_perception_msgs`, `autoware_planning_msgs` ([Autoware 표시](#autoware-표시)만) | | 필요 |
 | 서버와 같은 버전의 `carla` Python 클라이언트 (1.0 / 0.10.0은 wheel 파일) | | 필요 |
@@ -129,7 +129,7 @@ source install/setup.bash
 
 ROS 2 Humble(`ros:humble-ros-base-jammy`), carla 클라이언트, `carla_msgs`/`carla_common`(carla_ws의
 ros-bridge와 같은 커밋), `display_info_msgs`, `autoware_perception_msgs`/`autoware_planning_msgs`(apt), 이 패키지를
-담은 이미지 `kiapi/carla_bridge:1.0.0`(약 1.5 GB)을
+담은 이미지 `kiapi/carla_bridge:1.1.0`(약 1.5 GB)을
 만듭니다. 1.0 / 0.10.0 클라이언트는 PyPI에 없으므로 wheel을 `docker/`에 먼저 복사합니다. `display_info_msgs`는
 git 저장소가 아니어서 옆 폴더 `carla_ws/src/display_info_msgs`를 추가 빌드 컨텍스트로 넣습니다(compose가
 자동으로 지정, `docker build`는 `--build-context display_info_msgs=../display_info_msgs`).
@@ -193,8 +193,9 @@ ros2 launch kiapi_carla_bridge kiapi_carla_bridge.launch.xml
 # Lincoln MKZ (010/mkz/default)
 ros2 launch kiapi_carla_bridge kiapi_carla_bridge.launch.xml vehicle:=mkz
 
-# Wi-Fi / 유선 센서 키트
+# Wi-Fi / 유선 센서 키트 (ioniq5/wired: 실차 키트 + Alpamayo2-Edge 6카메라)
 ros2 launch kiapi_carla_bridge kiapi_carla_bridge.launch.xml network:=wifi
+ros2 launch kiapi_carla_bridge kiapi_carla_bridge.launch.xml network:=wired
 ros2 launch kiapi_carla_bridge kiapi_carla_bridge.launch.xml network:=wired vehicle:=mkz
 
 # CARLA 0.9.16 서버 (916/wifi_model3, 916/wired_model3)

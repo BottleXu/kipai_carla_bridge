@@ -2,6 +2,19 @@
 Changelog for package kiapi_carla_bridge
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+1.1.0 (2026-12-08)
+------------------
+* ``config/010/ioniq5/wired.yaml``: add Alpamayo2-Edge six-camera kit for NVIDIA PAI /
+  PhysicalAI-AV layout (keep existing KIAPI ``rgb_front``, lidar, imu, gnss):
+
+  * Cameras: ``rgb_cross_left`` (120°), ``rgb_front_wide`` (120°), ``rgb_cross_right`` (120°),
+    ``rgb_rear_left`` (70°), ``rgb_rear_right`` (70°), ``rgb_front_tele`` (30°); 1920×1080, 10 Hz.
+  * Extrinsics from PAI ``sensor_extrinsics.offline`` (clip ``ea7bbd31-…``, chunk 727): OpenCV +Z
+    look direction → CARLA yaw/pitch; FLU → CARLA with ``R = -1.484``.
+  * Ioniq5 mesh clearance: Alpamayo rig ``z += 0.233``; front trio ``x += 0.7`` (past roof lidar)
+    and front ``z = 1.65``. Dump helper: ``hf/dump_pai_extrinsics_parquet.py``.
+* Docker image ``kiapi/carla_bridge:1.1.0``.
+
 1.0.0 (2026-12-01)
 ------------------
 * First stable release of ``kiapi_carla_bridge`` for CARLA UE5 (1.0 / 0.10.0) and 0.9.16.
