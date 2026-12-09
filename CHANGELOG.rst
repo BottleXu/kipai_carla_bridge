@@ -2,6 +2,15 @@
 Changelog for package kiapi_carla_bridge
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+1.1.1 (2026-12-09)
+------------------
+* ``config/010/ioniq5/wired.yaml``: reduce all seven RGB cameras to 1280×720 (was 1920×1080; the
+  1920×1080 values are kept as comments). Per camera 3.69 MB/frame instead of 8.3 MB/frame, so the
+  wired link needs about 328 MB/sim-s (~2630 Mbit/s) instead of the higher 1080p estimate.
+* ``docs/network_check.md``: update the ``010/ioniq5/wired`` row of the bandwidth guide and the
+  wireless note to the new ``wired.yaml`` values (cameras 258.0 MB/sim-s, lidar 70.2 MB/sim-s).
+* Docker image ``kiapi/carla_bridge:1.1.1``.
+
 1.1.0 (2026-12-08)
 ------------------
 * ``config/010/ioniq5/wired.yaml``: add Alpamayo2-Edge six-camera kit for NVIDIA PAI /

@@ -115,7 +115,7 @@
     view_yaw_offset: 0.0     # [deg] orbit around the vehicle (chase) / view rotation (top)
 
     # NPC traffic (0 disables)
-    num_vehicles: 0
+    num_vehicles: 30
     num_walkers: 0
     tm_port: 8000
     # < 0: random
@@ -143,8 +143,10 @@
         type: "sensor.camera.rgb"
         spawn_point: [0.416, 0.0, 1.65, 0.0, 0.0, 0.0]
         attributes:
-          image_size_x: 1920
-          image_size_y: 1080
+          # image_size_x: 1920
+          # image_size_y: 1080
+          image_size_x: 1280 
+          image_size_y: 720
           fov: 74.5
           sensor_tick: 0.1
       # PAI camera_cross_left_120fov (id 0)
@@ -152,8 +154,10 @@
         type: "sensor.camera.rgb"
         spawn_point: [1.109, -0.931, 1.057, 0.0, 0.759, -67.063]
         attributes:
-          image_size_x: 1920
-          image_size_y: 1080
+          # image_size_x: 1920
+          # image_size_y: 1080
+          image_size_x: 1280 
+          image_size_y: 720
           fov: 120.0
           sensor_tick: 0.1
       # PAI camera_front_wide_120fov (id 1). z=+0.333 from PAI, x += 0.7
@@ -161,8 +165,10 @@
         type: "sensor.camera.rgb"
         spawn_point: [1.052, 0.039, 1.65, 0.0, 0.149, 0.823]
         attributes:
-          image_size_x: 1920
-          image_size_y: 1080
+          # image_size_x: 1920
+          # image_size_y: 1080
+          image_size_x: 1280 
+          image_size_y: 720
           fov: 120.0
           sensor_tick: 0.1
       # PAI camera_cross_right_120fov (id 2)
@@ -170,8 +176,10 @@
         type: "sensor.camera.rgb"
         spawn_point: [1.066, 0.929, 1.044, 0.0, 0.086, 67.110]
         attributes:
-          image_size_x: 1920
-          image_size_y: 1080
+          # image_size_x: 1920
+          # image_size_y: 1080
+          image_size_x: 1280 
+          image_size_y: 720
           fov: 120.0
           sensor_tick: 0.1
       # PAI camera_rear_left_70fov (id 3)
@@ -179,8 +187,10 @@
         type: "sensor.camera.rgb"
         spawn_point: [0.578, -1.052, 1.252, 0.0, 0.183, -152.838]
         attributes:
-          image_size_x: 1920
-          image_size_y: 1080
+          # image_size_x: 1920
+          # image_size_y: 1080
+          image_size_x: 1280 
+          image_size_y: 720
           fov: 70.0
           sensor_tick: 0.1
       # PAI camera_rear_right_70fov (id 5)
@@ -188,8 +198,10 @@
         type: "sensor.camera.rgb"
         spawn_point: [0.571, 1.028, 1.231, 0.0, 0.764, 152.240]
         attributes:
-          image_size_x: 1920
-          image_size_y: 1080
+          # image_size_x: 1920
+          # image_size_y: 1080
+          image_size_x: 1280 
+          image_size_y: 720
           fov: 70.0
           sensor_tick: 0.1
       # PAI camera_front_tele_30fov (id 6). z raised with front cams, x += 0.7
@@ -197,8 +209,10 @@
         type: "sensor.camera.rgb"
         spawn_point: [0.995, 0.127, 1.65, 0.0, 1.735, 1.819]
         attributes:
-          image_size_x: 1920
-          image_size_y: 1080
+          # image_size_x: 1920
+          # image_size_y: 1080
+          image_size_x: 1280 
+          image_size_y: 720
           fov: 30.0
           sensor_tick: 0.1
       lidar:

@@ -175,13 +175,14 @@ LiDAR는 모든 ray가 맞는다고 보고 계산하므로 상한입니다. 실�
 | `010/mkz/wifi` | 320x240, 10 Hz | 64채널, 224000 pts/s | 6.7 MB/sim-s | 약 53 Mbit/s |
 | `010/ioniq5/wifi` | 320x180, 10 Hz | 64채널, 224000 pts/s | 5.9 MB/sim-s | 약 47 Mbit/s |
 | `010/wired_mkz` | 800x600, 매 tick | 32채널, 320000 pts/s | 43.5 MB/sim-s | 약 350 Mbit/s |
-| `010/ioniq5/wired` | 1920x1080, 10 Hz | 128채널, 1120000 pts/s | 100.9 MB/sim-s | 약 810 Mbit/s |
+| `010/ioniq5/wired` | 1280x720 x 7, 10 Hz | 128채널, 4390000 pts/s | 328.3 MB/sim-s | 약 2630 Mbit/s |
+| `010/ioniq5/wired` (1080p) | 1920x1080 x 7, 10 Hz | 128채널, 4390000 pts/s | 650.9 MB/sim-s | 약 5210 Mbit/s |
 | `916/wifi_model3` | 320x240, 10 Hz | 16채널, 112000 pts/s | 4.9 MB/sim-s | 약 39 Mbit/s |
 | `916/wired_model3` | 800x600, 매 tick | 32채널, 320000 pts/s | 43.5 MB/sim-s | 약 350 Mbit/s |
 
 LiDAR가 상한값이라 실제 필요량은 표보다 작습니다. `wired_*`는 유선 기가비트 연결이 필요합니다.
-`ioniq5/wired`는 기가비트에서도 한계에 가깝습니다(카메라만 83 MB/sim-s). 무선(약 66 Mbit/s)에서는
-실시간의 약 8%로 돕니다.
+`ioniq5/wired`는 카메라 7대만으로도 약 258 MB/sim-s(약 2060 Mbit/s; 1920x1080이면 카메라만 약 581 MB/sim-s, 약 4645 Mbit/s)로 기가비트 한계를 넘습니다. 무선(약 66 Mbit/s)에서는
+실시간의 약 2.5%(1080p 약 1.3%)로 돕니다.
 
 처리량이 부족할 때 줄일 항목(효과가 큰 순서):
 

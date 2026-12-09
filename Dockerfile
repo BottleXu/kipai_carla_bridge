@@ -2,9 +2,9 @@
 #
 #   cp <CARLA_1.0>/PythonAPI/carla/dist/carla-1.0-cp310-cp310-linux_x86_64.whl docker/
 #   docker compose -f docker/compose.yaml build
-#   docker build --build-context display_info_msgs=../display_info_msgs -t kiapi/carla_bridge:1.1.0 .   # without compose
+#   docker build --build-context display_info_msgs=../display_info_msgs -t kiapi/carla_bridge:1.1.1 .   # without compose
 #   docker build --build-context display_info_msgs=../display_info_msgs \
-#     --build-arg CARLA_VERSION=0.9.16 -t kiapi/carla_bridge:1.1.0-916 .              # 0.9.16 client (PyPI)
+#     --build-arg CARLA_VERSION=0.9.16 -t kiapi/carla_bridge:1.1.1-916 .              # 0.9.16 client (PyPI)
 #
 # The build context is this package; carla_msgs and carla_common are fetched from ros-bridge at the
 # commits used in carla_ws. display_info_msgs (teleoperation display) is not in a git repository, so it

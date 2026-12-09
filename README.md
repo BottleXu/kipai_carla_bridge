@@ -129,7 +129,7 @@ source install/setup.bash
 
 ROS 2 Humble(`ros:humble-ros-base-jammy`), carla 클라이언트, `carla_msgs`/`carla_common`(carla_ws의
 ros-bridge와 같은 커밋), `display_info_msgs`, `autoware_perception_msgs`/`autoware_planning_msgs`(apt), 이 패키지를
-담은 이미지 `kiapi/carla_bridge:1.1.0`(약 1.5 GB)을
+담은 이미지 `kiapi/carla_bridge:1.1.1`(약 1.5 GB)을
 만듭니다. 1.0 / 0.10.0 클라이언트는 PyPI에 없으므로 wheel을 `docker/`에 먼저 복사합니다. `display_info_msgs`는
 git 저장소가 아니어서 옆 폴더 `carla_ws/src/display_info_msgs`를 추가 빌드 컨텍스트로 넣습니다(compose가
 자동으로 지정, `docker build`는 `--build-context display_info_msgs=../display_info_msgs`).

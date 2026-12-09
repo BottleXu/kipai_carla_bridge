@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.19)
 # Keep VERSION equal to <version> in package.xml.
-project(kiapi_carla_bridge VERSION 1.1.0 LANGUAGES NONE)
+project(kiapi_carla_bridge VERSION 1.1.1 LANGUAGES NONE)
 
 find_package(ament_cmake REQUIRED)
 find_package(ament_cmake_python REQUIRED)
