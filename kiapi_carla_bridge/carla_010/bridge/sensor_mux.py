@@ -10,8 +10,9 @@ Frame (big endian), in both directions:
 The bridge listens (MuxServer) and the remote node connects (MuxClient). Latched frames (/tf_static) are
 kept and sent first to every new client. Downlink queues keep only the latest frame per non-latched
 topic (so a slow link drops stale LiDAR instead of stalling GNSS/IMU), and still drop from the head
-when over max_queue_bytes. The tick never waits on the network. No carla import: used by the remote
-node too.
+when over max_queue_bytes. Small topics (/clock, /tf, odometry, …) use a high-priority queue so a
+multi‑MB PointCloud2 cannot block Autoware’s rate monitors on Wi‑Fi. The tick never waits on the
+network. No carla import: used by the remote node too.
 """
 
 import collections
@@ -29,6 +30,8 @@ _HEAD = struct.Struct('>BBH')
 _LEN = struct.Struct('>I')
 _U16 = struct.Struct('>H')
 _MAX_FRAME = 256 * 1024 * 1024
+# Frames at or under this size go to the high-priority send queue (clock/tf/odom/status/imu/gnss).
+_PRIORITY_MAX_BYTES = 64 * 1024
 
 LATCHED_QOS = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL,
                          reliability=ReliabilityPolicy.RELIABLE)
@@ -117,6 +120,11 @@ class _Throttle:
         return False
 
 
+def _is_priority_frame(frame):
+    """True for small frames that Autoware rate-monitors (clock/tf/odom/…) must not wait behind LiDAR."""
+    return len(frame) <= _PRIORITY_MAX_BYTES
+
+
 class _ClientLink:
     """One accepted connection: a bounded send queue and a reader for uplink frames."""
 
@@ -125,7 +133,9 @@ class _ClientLink:
         self.sock = sock
         self.address = address
         # (topic, frame) — non-latched topics replace an older queued frame for the same topic.
-        self._queue = collections.deque()
+        # _hi: clock/tf/odom/… ; _lo: PointCloud2 and other large payloads.
+        self._hi = collections.deque()
+        self._lo = collections.deque()
         self._bytes = 0
         self._cond = threading.Condition()
         self._closed = False
@@ -133,24 +143,32 @@ class _ClientLink:
         threading.Thread(target=self._send_loop, daemon=True).start()
         threading.Thread(target=self._recv_loop, daemon=True).start()
 
+    def _queues(self):
+        return (self._hi, self._lo)
+
     def enqueue(self, topic, frame, latched=False):
         with self._cond:
             if self._closed:
                 return
             dropped = 0
             if not latched:
-                kept = collections.deque()
-                for queued_topic, queued_frame in self._queue:
-                    if queued_topic == topic:
-                        self._bytes -= len(queued_frame)
-                        dropped += 1
-                    else:
-                        kept.append((queued_topic, queued_frame))
-                self._queue = kept
-            self._queue.append((topic, frame))
+                for queue in self._queues():
+                    kept = collections.deque()
+                    for queued_topic, queued_frame in queue:
+                        if queued_topic == topic:
+                            self._bytes -= len(queued_frame)
+                            dropped += 1
+                        else:
+                            kept.append((queued_topic, queued_frame))
+                    queue.clear()
+                    queue.extend(kept)
+            target = self._hi if _is_priority_frame(frame) else self._lo
+            target.append((topic, frame))
             self._bytes += len(frame)
-            while self._bytes > self.server.max_queue_bytes and len(self._queue) > 1:
-                _, old = self._queue.popleft()
+            # Prefer dropping bulky low-priority frames when over budget.
+            while self._bytes > self.server.max_queue_bytes and (self._lo or len(self._hi) > 1):
+                queue = self._lo if self._lo else self._hi
+                _, old = queue.popleft()
                 self._bytes -= len(old)
                 dropped += 1
             self._cond.notify()
@@ -162,11 +180,12 @@ class _ClientLink:
         try:
             while True:
                 with self._cond:
-                    while not self._queue and not self._closed:
+                    while not self._hi and not self._lo and not self._closed:
                         self._cond.wait()
                     if self._closed:
                         return
-                    _, frame = self._queue.popleft()
+                    queue = self._hi if self._hi else self._lo
+                    _, frame = queue.popleft()
                     self._bytes -= len(frame)
                 self.sock.sendall(frame)
         except OSError:
@@ -188,7 +207,8 @@ class _ClientLink:
             if self._closed:
                 return
             self._closed = True
-            self._queue.clear()
+            self._hi.clear()
+            self._lo.clear()
             self._cond.notify_all()
         try:
             self.sock.shutdown(socket.SHUT_RDWR)
