@@ -3,17 +3,19 @@
 # Host network/IPC; GUI needs host X (xhost). See README.md "Docker".
 #
 # Usage:
-#   scripts/docker_compose.sh                         # default bridge launch
-#   scripts/docker_compose.sh build                   # build image (CARLA_VERSION=1.0)
-#   scripts/docker_compose.sh gui                     # carla_gui (xhost +local:docker)
-#   scripts/docker_compose.sh gui --offline
-#   scripts/docker_compose.sh bash                    # ROS-sourced shell
-#   scripts/docker_compose.sh net-check               # carla_net_check_010
-#   scripts/docker_compose.sh launch vehicle:=mkz network:=wifi
-#   scripts/docker_compose.sh run ros2 topic list     # arbitrary command in the container
-#   CARLA_VERSION=0.9.16 scripts/docker_compose.sh build
-#   scripts/docker_compose.sh down                    # stop compose services (if any)
-#   scripts/docker_compose.sh --help
+#   scripts/run_compose.sh                            # default bridge launch
+#   scripts/run_compose.sh build                      # build image (CARLA_VERSION=1.0)
+#   scripts/run_compose.sh gui                        # carla_gui (xhost +local:docker)
+#   scripts/run_compose.sh gui --offline
+#   scripts/run_compose.sh bash                       # ROS-sourced shell
+#   scripts/run_compose.sh net-check                  # carla_net_check_010
+#   scripts/run_compose.sh launch vehicle:=mkz network:=wifi
+#   scripts/run_compose.sh run ros2 topic list        # arbitrary command in the container
+#   scripts/run_compose.sh mediamtx                   # RTSP server for network:=wired_rtsp (CARLA PC)
+#   scripts/run_compose.sh mediamtx down              # stop MediaMTX
+#   CARLA_VERSION=0.9.16 scripts/run_compose.sh build
+#   scripts/run_compose.sh down                       # stop compose services (if any)
+#   scripts/run_compose.sh --help
 set -euo pipefail
 
 PKG_ROOT=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)
@@ -92,6 +94,27 @@ case "$cmd" in
     net-check|net_check)
         shift
         run_bridge ros2 run kiapi_carla_bridge carla_net_check_010 "$@"
+        ;;
+    mediamtx)
+        shift
+        case "${1:-up}" in
+            ""|up|start)
+                "${COMPOSE[@]}" up -d mediamtx
+                ;;
+            down|stop)
+                "${COMPOSE[@]}" stop mediamtx
+                "${COMPOSE[@]}" rm -f mediamtx
+                ;;
+            -h|--help|help)
+                echo "usage: $(basename "$0") mediamtx [up|down]"
+                echo "  up    start MediaMTX in the background (RTSP :8554, docker/mediamtx.yml)"
+                echo "  down  stop and remove the MediaMTX container"
+                ;;
+            *)
+                echo "unknown mediamtx action: $1 (use up or down)"
+                exit 1
+                ;;
+        esac
         ;;
     launch)
         shift
