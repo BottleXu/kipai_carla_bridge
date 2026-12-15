@@ -1,0 +1,20 @@
+<launch>
+  <!-- Remote PC of network:=wired_rtsp: RTSP cameras -> sensor_msgs/CompressedImage and the bridge's TCP
+       sensor mux -> LiDAR/IMU/GNSS/TF/clock on this PC's DDS; vehicle_control_cmd goes back over the mux. -->
+  <!-- Reads share/kiapi_carla_bridge/config/010/<vehicle>/<network>.yaml. -->
+  <arg name="network" default="wireless_rtsp" description="Param file stem: wireless_rtsp | ..."/>
+  <arg name="vehicle" default="ioniq5" description="Bridge config vehicle folder: ioniq5 | ..."/>
+  <arg name="params_file" default="$(find-pkg-share kiapi_carla_bridge)/config/010/$(var vehicle)/$(var network).yaml"
+       description="Full path of the receive config, instead of network/vehicle"/>
+
+  <!-- Empty arguments keep the value from the config file. -->
+  <arg name="host" default="" description="IP of the CARLA PC (sets rtsp_host and mux_host)"/>
+  <arg name="jpeg_quality" default="" description="JPEG quality of the CompressedImage (1-100)"/>
+
+  <node pkg="kiapi_carla_bridge" exec="carla_rtsp_compressed_010" name="carla_rtsp_compressed" output="screen">
+    <param from="$(var params_file)"/>
+    <param name="$(eval '&quot;rtsp_host&quot; if &quot;$(var host)&quot; else &quot;unset.rtsp_host&quot;')" value="$(var host)"/>
+    <param name="$(eval '&quot;mux_host&quot; if &quot;$(var host)&quot; else &quot;unset.mux_host&quot;')" value="$(var host)"/>
+    <param name="$(eval '&quot;jpeg_quality&quot; if &quot;$(var jpeg_quality)&quot; else &quot;unset.jpeg_quality&quot;')" value="$(var jpeg_quality)"/>
+  </node>
+</launch>

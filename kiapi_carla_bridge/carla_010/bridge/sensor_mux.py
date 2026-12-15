@@ -1,0 +1,359 @@
+"""
+TCP sensor mux: ROS messages of the bridge to a remote PC over one TCP port, without DDS between hosts.
+
+Frame (big endian), in both directions:
+  uint32 length of the rest | uint8 version | uint8 flags (bit 0: latched)
+  uint16 type length | type, e.g. 'sensor_msgs/msg/PointCloud2'
+  uint16 topic length | topic
+  payload: the message serialized as ROS 2 CDR (rclpy.serialization)
+
+The bridge listens (MuxServer) and the remote node connects (MuxClient). Latched frames (/tf_static) are
+kept and sent first to every new client. Downlink queues drop the oldest frames when a client falls
+behind, so the tick never waits on the network. No carla import: used by the remote node too.
+"""
+
+import collections
+import socket
+import struct
+import threading
+import time
+
+from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
+from rclpy.serialization import deserialize_message, serialize_message
+
+VERSION = 1
+FLAG_LATCHED = 0x01
+_HEAD = struct.Struct('>BBH')
+_LEN = struct.Struct('>I')
+_U16 = struct.Struct('>H')
+_MAX_FRAME = 256 * 1024 * 1024
+
+LATCHED_QOS = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL,
+                         reliability=ReliabilityPolicy.RELIABLE)
+
+
+def is_local_host(host):
+    """True if every address of host is loopback or bound to an interface of this machine."""
+    try:
+        infos = socket.getaddrinfo(host, None, proto=socket.IPPROTO_TCP)
+    except socket.gaierror:
+        return False
+    for family, _, _, _, address in infos:
+        ip = address[0]
+        if ip.startswith('127.') or ip == '::1':
+            continue
+        try:
+            with socket.socket(family, socket.SOCK_STREAM) as probe:
+                probe.bind((ip, 0) if family == socket.AF_INET else (ip, 0, 0, address[3]))
+        except OSError:
+            return False
+    return bool(infos)
+
+
+def type_name(msg_type):
+    """'sensor_msgs/msg/PointCloud2' for sensor_msgs.msg.PointCloud2."""
+    return '{}/msg/{}'.format(msg_type.__module__.split('.')[0], msg_type.__name__)
+
+
+def encode_frame(type_str, topic, payload, latched=False):
+    t = type_str.encode()
+    p = topic.encode()
+    body = _HEAD.pack(VERSION, FLAG_LATCHED if latched else 0, len(t)) + t + _U16.pack(len(p)) + p
+    return _LEN.pack(len(body) + len(payload)) + body + bytes(payload)
+
+
+def decode_frame(body):
+    """(type, topic, latched, payload) from a frame without its length prefix."""
+    version, flags, tlen = _HEAD.unpack_from(body, 0)
+    if version != VERSION:
+        raise ValueError('mux frame version {} (expected {})'.format(version, VERSION))
+    i = _HEAD.size
+    type_str = body[i:i + tlen].decode()
+    i += tlen
+    (plen,) = _U16.unpack_from(body, i)
+    i += _U16.size
+    topic = body[i:i + plen].decode()
+    i += plen
+    return type_str, topic, bool(flags & FLAG_LATCHED), body[i:]
+
+
+def _recv_exact(sock, n):
+    buf = bytearray()
+    while len(buf) < n:
+        chunk = sock.recv(min(n - len(buf), 1 << 20))
+        if not chunk:
+            raise ConnectionError('connection closed')
+        buf.extend(chunk)
+    return bytes(buf)
+
+
+def read_frame(sock):
+    (length,) = _LEN.unpack(_recv_exact(sock, _LEN.size))
+    if length > _MAX_FRAME:
+        raise ValueError('mux frame of {} bytes'.format(length))
+    return decode_frame(_recv_exact(sock, length))
+
+
+def _tune(sock):
+    sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 8 * 1024 * 1024)
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 8 * 1024 * 1024)
+
+
+class _Throttle:
+
+    def __init__(self, seconds=10.0):
+        self.seconds = seconds
+        self._last = 0.0
+
+    def ready(self):
+        now = time.monotonic()
+        if now - self._last > self.seconds:
+            self._last = now
+            return True
+        return False
+
+
+class _ClientLink:
+    """One accepted connection: a bounded send queue and a reader for uplink frames."""
+
+    def __init__(self, server, sock, address):
+        self.server = server
+        self.sock = sock
+        self.address = address
+        self._queue = collections.deque()
+        self._bytes = 0
+        self._cond = threading.Condition()
+        self._closed = False
+        self._drop_log = _Throttle()
+        threading.Thread(target=self._send_loop, daemon=True).start()
+        threading.Thread(target=self._recv_loop, daemon=True).start()
+
+    def enqueue(self, frame):
+        with self._cond:
+            if self._closed:
+                return
+            self._queue.append(frame)
+            self._bytes += len(frame)
+            dropped = 0
+            while self._bytes > self.server.max_queue_bytes and len(self._queue) > 1:
+                self._bytes -= len(self._queue.popleft())
+                dropped += 1
+            self._cond.notify()
+        if dropped and self._drop_log.ready():
+            self.server.logger.warn('mux {}: client too slow, dropped {} frame(s)'.format(
+                self.address[0], dropped))
+
+    def _send_loop(self):
+        try:
+            while True:
+                with self._cond:
+                    while not self._queue and not self._closed:
+                        self._cond.wait()
+                    if self._closed:
+                        return
+                    frame = self._queue.popleft()
+                    self._bytes -= len(frame)
+                self.sock.sendall(frame)
+        except OSError:
+            pass
+        finally:
+            self.close()
+
+    def _recv_loop(self):
+        try:
+            while True:
+                self.server.dispatch(*read_frame(self.sock))
+        except (OSError, ConnectionError, ValueError, struct.error):
+            pass
+        finally:
+            self.close()
+
+    def close(self):
+        with self._cond:
+            if self._closed:
+                return
+            self._closed = True
+            self._queue.clear()
+            self._cond.notify_all()
+        try:
+            self.sock.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
+        self.sock.close()
+        self.server.remove(self)
+
+
+class MuxServer:
+
+    def __init__(self, bind, port, logger, max_queue_bytes=64 * 1024 * 1024):
+        self.bind = bind
+        self.port = int(port)
+        self.logger = logger
+        self.max_queue_bytes = max_queue_bytes
+        self._lock = threading.Lock()
+        self._clients = []
+        self._latched = {}
+        self._handlers = {}
+        self._sock = None
+        self._stop = threading.Event()
+
+    def start(self):
+        self._sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        self._sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        self._sock.bind((self.bind, self.port))
+        self._sock.listen(8)
+        threading.Thread(target=self._accept_loop, daemon=True).start()
+        self.logger.info('sensor mux listening on {}:{}'.format(self.bind, self.port))
+
+    def _accept_loop(self):
+        while not self._stop.is_set():
+            try:
+                sock, address = self._sock.accept()
+            except OSError:
+                return
+            _tune(sock)
+            link = _ClientLink(self, sock, address)
+            with self._lock:
+                self._clients.append(link)
+                latched = list(self._latched.values())
+            for frame in latched:
+                link.enqueue(frame)
+            self.logger.info('sensor mux: client {}:{} connected'.format(*address))
+
+    def remove(self, link):
+        with self._lock:
+            if link not in self._clients:
+                return
+            self._clients.remove(link)
+        self.logger.info('sensor mux: client {}:{} disconnected'.format(*link.address))
+
+    def has_clients(self):
+        with self._lock:
+            return bool(self._clients)
+
+    def send(self, type_str, topic, payload, latched=False):
+        frame = encode_frame(type_str, topic, payload, latched)
+        with self._lock:
+            if latched:
+                self._latched[topic] = frame
+            clients = list(self._clients)
+        for link in clients:
+            link.enqueue(frame)
+
+    def subscribe(self, topic, msg_type, callback):
+        """Call callback(msg) for uplink frames on topic (e.g. vehicle_control_cmd from the remote PC)."""
+        self._handlers[topic] = (msg_type, callback)
+
+    def dispatch(self, type_str, topic, latched, payload):
+        handler = self._handlers.get(topic)
+        if handler is None:
+            return
+        msg_type, callback = handler
+        if type_str != type_name(msg_type):
+            self.logger.warn('sensor mux: {} on {} (expected {})'.format(type_str, topic, type_name(msg_type)),
+                             throttle_duration_sec=10.0)
+            return
+        callback(deserialize_message(payload, msg_type))
+
+    def stop(self):
+        self._stop.set()
+        if self._sock is not None:
+            # close() alone leaves the socket listening while the accept thread is blocked in it.
+            try:
+                self._sock.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+            self._sock.close()
+        with self._lock:
+            clients = list(self._clients)
+        for link in clients:
+            link.close()
+
+
+class RoutedPublisher:
+    """Publisher to local DDS (if local_dds) and to the mux clients (if a mux is given)."""
+
+    def __init__(self, node, msg_type, topic, qos=10, latched=False, mux=None, local_dds=True):
+        self.topic = topic
+        self.latched = latched
+        self.mux = mux
+        self._type_str = type_name(msg_type)
+        self._pub = node.create_publisher(msg_type, topic, LATCHED_QOS if latched else qos) \
+            if local_dds else None
+
+    def publish(self, msg):
+        if self._pub is not None:
+            self._pub.publish(msg)
+        if self.mux is not None and (self.latched or self.mux.has_clients()):
+            self.mux.send(self._type_str, self.topic, serialize_message(msg), self.latched)
+
+
+class MuxClient:
+    """Connects to a MuxServer, reconnects every retry_seconds, and calls on_frame for every downlink frame."""
+
+    def __init__(self, host, port, logger, on_frame, retry_seconds=2.0):
+        self.host = host
+        self.port = int(port)
+        self.logger = logger
+        self.on_frame = on_frame
+        self.retry_seconds = retry_seconds
+        self._sock = None
+        self._send_lock = threading.Lock()
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._run, daemon=True)
+        self._fail_log = _Throttle()
+
+    def start(self):
+        self._thread.start()
+
+    def _run(self):
+        while not self._stop.is_set():
+            try:
+                sock = socket.create_connection((self.host, self.port), timeout=5.0)
+                sock.settimeout(None)
+                _tune(sock)
+            except OSError as e:
+                if self._fail_log.ready():
+                    self.logger.warn('sensor mux {}:{}: {}; retrying every {:.0f}s'.format(
+                        self.host, self.port, e, self.retry_seconds))
+                self._stop.wait(self.retry_seconds)
+                continue
+            self.logger.info('sensor mux: connected to {}:{}'.format(self.host, self.port))
+            with self._send_lock:
+                self._sock = sock
+            try:
+                while not self._stop.is_set():
+                    self.on_frame(*read_frame(sock))
+            except (OSError, ConnectionError, ValueError, struct.error) as e:
+                if not self._stop.is_set():
+                    self.logger.warn('sensor mux: disconnected ({})'.format(e))
+            finally:
+                with self._send_lock:
+                    self._sock = None
+                sock.close()
+            self._stop.wait(self.retry_seconds)
+
+    def send(self, type_str, topic, payload):
+        """Uplink one frame; dropped while disconnected."""
+        frame = encode_frame(type_str, topic, payload)
+        with self._send_lock:
+            if self._sock is None:
+                return False
+            try:
+                self._sock.sendall(frame)
+                return True
+            except OSError:
+                return False
+
+    def stop(self):
+        self._stop.set()
+        with self._send_lock:
+            sock = self._sock
+        if sock is not None:
+            try:
+                sock.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+        if self._thread.is_alive():
+            self._thread.join(2.0)

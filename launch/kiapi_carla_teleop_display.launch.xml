@@ -2,7 +2,7 @@
   <!-- Shows the vehicles and obstacles of /server/display_out (display_info_msgs) in CARLA 0.10.0 and
        optionally moves the spectator with a vehicle or to an infra. Never ticks the world. -->
   <!-- Reads host and port from share/kiapi_carla_bridge/config/010/<vehicle>/<network>.yaml. -->
-  <arg name="network" default="default" description="Param file stem: default | wifi | wired | ..."/>
+  <arg name="network" default="default" description="Param file stem: default | wifi | wired | wired_rtsp | ..."/>
   <arg name="vehicle" default="ioniq5" description="Bridge config vehicle folder: ioniq5 | mkz | ..."/>
   <arg name="params_file" default="$(find-pkg-share kiapi_carla_bridge)/config/010/$(var vehicle)/$(var network).yaml"
        description="Full path of the bridge config, instead of network/vehicle"/>

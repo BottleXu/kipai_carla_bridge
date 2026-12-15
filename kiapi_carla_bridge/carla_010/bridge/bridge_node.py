@@ -26,14 +26,15 @@ from ament_index_python.packages import get_package_share_directory
 import rclpy
 from rclpy.executors import ExternalShutdownException, MultiThreadedExecutor
 from rclpy.node import Node
-from tf2_ros import StaticTransformBroadcaster, TransformBroadcaster
 
 from carla_msgs.msg import CarlaEgoVehicleControl, CarlaEgoVehicleStatus
 from geometry_msgs.msg import Transform, TransformStamped
 from nav_msgs.msg import Odometry
 from rosgraph_msgs.msg import Clock
+from tf2_msgs.msg import TFMessage
 
 from kiapi_carla_bridge.carla_010.bridge import sensors as bridge_sensors
+from kiapi_carla_bridge.carla_010.bridge import sensor_mux
 from kiapi_carla_bridge.carla_010.bridge.external_pose import ExternalPose
 from kiapi_carla_bridge.carla_010.bridge.sensors import make_header, make_transform_stamped, to_stamp
 from kiapi_carla_bridge.carla_010.bridge.traffic import Traffic
@@ -82,13 +83,30 @@ class CarlaSimpleBridge(Node):
         self.pose_frame = 'map'
         self.external_pose = None
 
+        # Camera images: sensor_msgs/Image on DDS and/or H.264 RTSP (rtsp.*); everything else can go to a
+        # remote PC over the TCP sensor mux (mux.*) instead of DDS.
+        self.publish_image = to_bool(self._param('publish_image', True))
+        self.rtsp_enable = to_bool(self._param('rtsp.enable', False))
+        self.rtsp_url_host = str(self._param('rtsp.url_host', '127.0.0.1'))
+        self.rtsp_port = int(self._param('rtsp.port', 8554))
+        self.rtsp_path_prefix = str(self._param('rtsp.path_prefix', 'carla'))
+        self.rtsp_bitrate_kbps = int(self._param('rtsp.bitrate_kbps', 4000))
+        self.rtsp_key_int = int(self._param('rtsp.key_int', 10))
+        self.mux_enable = to_bool(self._param('mux.enable', False))
+        self.mux_bind = str(self._param('mux.bind', '0.0.0.0'))
+        self.mux_port = int(self._param('mux.port', 8555))
+        self.mux_publish_local_dds = to_bool(self._param('mux.publish_local_dds', False))
+        self.mux = sensor_mux.MuxServer(self.mux_bind, self.mux_port, self.get_logger()) \
+            if self.mux_enable else None
+
         self.topic_prefix = '/carla/' + self.role_name
 
-        self.clock_pub = self.create_publisher(Clock, '/clock', 10)
-        self.odom_pub = self.create_publisher(Odometry, self.topic_prefix + '/odometry', 10)
-        self.status_pub = self.create_publisher(CarlaEgoVehicleStatus, self.topic_prefix + '/vehicle_status', 10)
-        self.tf_broadcaster = TransformBroadcaster(self)
-        self.static_tf_broadcaster = StaticTransformBroadcaster(self)
+        self.clock_pub = self.create_bridge_publisher(Clock, '/clock', 10)
+        self.odom_pub = self.create_bridge_publisher(Odometry, self.topic_prefix + '/odometry', 10)
+        self.status_pub = self.create_bridge_publisher(CarlaEgoVehicleStatus,
+                                                       self.topic_prefix + '/vehicle_status', 10)
+        self.tf_pub = self.create_bridge_publisher(TFMessage, '/tf', 100)
+        self.static_tf_pub = self.create_bridge_publisher(TFMessage, '/tf_static', latched=True)
 
         self._cmd_lock = threading.Lock()
         self._cmd = None
@@ -121,6 +139,53 @@ class CarlaSimpleBridge(Node):
             self.declare_parameter(name, default)
         return self.get_parameter(name).value
 
+    def create_bridge_publisher(self, msg_type, topic, qos=10, latched=False):
+        """Publisher to the mux clients (mux.enable) and to local DDS (no mux or mux.publish_local_dds)."""
+        return sensor_mux.RoutedPublisher(self, msg_type, topic, qos, latched, mux=self.mux,
+                                          local_dds=self.mux is None or self.mux_publish_local_dds)
+
+    def create_rtsp_stream(self, name, width, height, sensor_tick):
+        """RtspPublisher for camera `name` (rtsp.enable), or None."""
+        if not self.rtsp_enable:
+            return None
+        from kiapi_carla_bridge.carla_010.bridge.rtsp_publisher import RtspPublisher, stream_url
+        period = sensor_tick if sensor_tick > 0.0 else self.fixed_delta_seconds
+        fps = 1.0 / period if period > 0.0 else 20.0
+        url = stream_url(self.rtsp_url_host, self.rtsp_port, self.rtsp_path_prefix, name)
+        self.get_logger().info('camera {}: H.264 {}x{} @ {:g} fps, {} kbit/s -> {}'.format(
+            name, width, height, fps, self.rtsp_bitrate_kbps, url))
+        return RtspPublisher(name, url, width, height, fps, self.rtsp_bitrate_kbps, self.rtsp_key_int,
+                             self.get_logger())
+
+    def _check_transport(self):
+        """rtsp/mux broadcast runs only next to CARLA, on ports that do not collide with CARLA's."""
+        if not (self.rtsp_enable or self.mux_enable):
+            return
+        if not sensor_mux.is_local_host(self.host):
+            raise ValueError("rtsp.enable / mux.enable need the bridge on the CARLA PC, but host '{}' is not "
+                             "local; run the bridge there (host: 127.0.0.1) and use carla_rtsp_compressed_010 "
+                             "on the remote PC".format(self.host))
+        carla_ports = {self.port: 'port (CARLA RPC)', self.port + 1: 'port+1 (CARLA streaming)',
+                       self.port + 2: 'port+2 (CARLA secondary)', self.tm_port: 'tm_port (Traffic Manager)'}
+        used = []
+        if self.rtsp_enable:
+            used.append(('rtsp.port', self.rtsp_port))
+        if self.mux_enable:
+            used.append(('mux.port', self.mux_port))
+        for name, value in used:
+            if value in carla_ports:
+                raise ValueError('{} {} collides with {}'.format(name, value, carla_ports[value]))
+        if len(used) == 2 and used[0][1] == used[1][1]:
+            raise ValueError('rtsp.port and mux.port are both {}'.format(self.rtsp_port))
+        if self.rtsp_enable:
+            from kiapi_carla_bridge.carla_010.bridge.rtsp_publisher import SEND_ELEMENTS, missing_elements
+            missing = missing_elements(SEND_ELEMENTS)
+            if missing:
+                raise RuntimeError('rtsp.enable: GStreamer elements missing: {} (install gstreamer1.0-plugins-'
+                                   'base/good/bad/ugly, gstreamer1.0-rtsp, python3-gi)'.format(', '.join(missing)))
+        if self.mux is not None:
+            self.mux.start()
+
     def _map_projector_info_path(self):
         """mode.publish.map_projector_info resolved against share/kiapi_carla_bridge/config if relative."""
         path = os.path.expanduser(self.modes.map_projector_info)
@@ -141,14 +206,17 @@ class CarlaSimpleBridge(Node):
             log.info('mode.transform subscribe: vehicle_control_cmd is not applied')
             self.enable_control = False
         if self.enable_control:
-            self.create_subscription(CarlaEgoVehicleControl, self.topic_prefix + '/vehicle_control_cmd',
-                                     self._on_control_cmd, 10)
+            control_topic = self.topic_prefix + '/vehicle_control_cmd'
+            self.create_subscription(CarlaEgoVehicleControl, control_topic, self._on_control_cmd, 10)
+            if self.mux is not None:
+                self.mux.subscribe(control_topic, CarlaEgoVehicleControl, self._on_control_cmd)
 
     # ------------------------------------------------------------------ setup
 
     def setup(self):
         log = self.get_logger()
         self._resolve_modes()
+        self._check_transport()
         if self.publish in ('gnss', 'truth_utm'):
             self.utm = UtmProjector()
         elif self.publish in OSM_PUBLISH_MODES:
@@ -388,15 +456,14 @@ class CarlaSimpleBridge(Node):
         self._send_static_tfs()
 
     def _send_static_tfs(self):
-        # The rclpy StaticTransformBroadcaster latches only the last message, so every
-        # static transform has to go out in a single sendTransform call.
+        # /tf_static latches only the last message, so every static transform goes out in one message.
         static_tfs = []
         if self.publish == 'evaluate':
             static_tfs.append(make_transform_stamped('map', self.pose_frame, Transform(), self.sim_time))
         for sensor in self.sensors:
             static_tfs.extend(sensor.static_transforms(self.sim_time))
         if static_tfs:
-            self.static_tf_broadcaster.sendTransform(static_tfs)
+            self.static_tf_pub.publish(TFMessage(transforms=static_tfs))
 
     # ------------------------------------------------------------------ loop
 
@@ -590,7 +657,7 @@ class CarlaSimpleBridge(Node):
             tf.transform.translation.y = pose.position.y
             tf.transform.translation.z = pose.position.z
             tf.transform.rotation = pose.orientation
-            self.tf_broadcaster.sendTransform(tf)
+            self.tf_pub.publish(TFMessage(transforms=[tf]))
 
     # ------------------------------------------------------------------ control
 
@@ -685,6 +752,8 @@ class CarlaSimpleBridge(Node):
         for sensor in self.sensors:
             sensor.destroy()
         self.sensors = []
+        if self.mux is not None:
+            self.mux.stop()
         if self.vehicle is not None and not self.vehicle_owned and self.transform == 'subscribe':
             try:
                 self.vehicle.set_simulate_physics(True)

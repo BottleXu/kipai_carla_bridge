@@ -2,9 +2,9 @@
 #
 #   cp <CARLA_1.0>/PythonAPI/carla/dist/carla-1.0-cp310-cp310-linux_x86_64.whl docker/
 #   docker compose -f docker/compose.yaml build
-#   docker build --build-context display_info_msgs=../display_info_msgs -t kiapi/carla_bridge:1.1.1 .   # without compose
+#   docker build --build-context display_info_msgs=../display_info_msgs -t kiapi/carla_bridge:1.2.0 .   # without compose
 #   docker build --build-context display_info_msgs=../display_info_msgs \
-#     --build-arg CARLA_VERSION=0.9.16 -t kiapi/carla_bridge:1.1.1-916 .              # 0.9.16 client (PyPI)
+#     --build-arg CARLA_VERSION=0.9.16 -t kiapi/carla_bridge:1.2.0-916 .              # 0.9.16 client (PyPI)
 #
 # The build context is this package; carla_msgs and carla_common are fetched from ros-bridge at the
 # commits used in carla_ws. display_info_msgs (teleoperation display) is not in a git repository, so it
@@ -21,7 +21,8 @@ ENV DEBIAN_FRONTEND=noninteractive \
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
 # python3-geopandas: spawn pose GUI shapefiles; fonts-nanum: Korean GUI text; iproute2/iputils-ping:
-# carla_net_check route and ping; autoware_*_msgs: Autoware display.
+# carla_net_check route and ping; autoware_*_msgs: Autoware display; GStreamer: rtsp.enable (x264enc,
+# rtspclientsink) and carla_rtsp_compressed_010 (rtspsrc, avdec_h264, jpegenc).
 RUN apt-get update && apt-get install -y --no-install-recommends \
       python3-pip \
       python3-numpy \
@@ -38,6 +39,14 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       ros-${ROS_DISTRO}-autoware-perception-msgs \
       ros-${ROS_DISTRO}-autoware-planning-msgs \
       ros-${ROS_DISTRO}-rviz2 \
+      python3-gi \
+      gir1.2-gstreamer-1.0 \
+      gstreamer1.0-plugins-base \
+      gstreamer1.0-plugins-good \
+      gstreamer1.0-plugins-bad \
+      gstreamer1.0-plugins-ugly \
+      gstreamer1.0-libav \
+      gstreamer1.0-rtsp \
       iproute2 \
       iputils-ping \
       fonts-nanum \

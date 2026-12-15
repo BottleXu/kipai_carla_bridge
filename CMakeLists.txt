@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.19)
 # Keep VERSION equal to <version> in package.xml.
-project(kiapi_carla_bridge VERSION 1.1.1 LANGUAGES NONE)
+project(kiapi_carla_bridge VERSION 1.2.0 LANGUAGES NONE)
 
 find_package(ament_cmake REQUIRED)
 find_package(ament_cmake_python REQUIRED)
@@ -17,6 +17,7 @@ set(KIAPI_CARLA_EXECUTABLES
   carla_net_check=kiapi_carla_bridge.carla_916.tool.net_check
   carla_simple_bridge_node_010=kiapi_carla_bridge.carla_010.bridge.bridge_node
   carla_simple_tracking_camera_010=kiapi_carla_bridge.carla_010.bridge.tracking_camera
+  carla_rtsp_compressed_010=kiapi_carla_bridge.carla_010.bridge.rtsp_compressed_node
   carla_gui=kiapi_carla_bridge.carla_010.gui.spawn_pose_gui
   carla_net_check_010=kiapi_carla_bridge.carla_010.tool.net_check
   carla_vehicle_info_010=kiapi_carla_bridge.carla_010.tool.vehicle_info

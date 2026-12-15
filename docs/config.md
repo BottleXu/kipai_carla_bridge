@@ -22,6 +22,8 @@ config/
       default.yaml     기본 (센서 없음). host 192.168.13.45, KIAPI
       wifi.yaml        저대역폭 센서 (실차 ioniq5 장착)
       wired.yaml       고대역폭 센서 + Alpamayo2-Edge 6카메라
+      wired_rtsp.yaml  wired 센서 + RTSP/mux 송출 (CARLA PC에서만, host 127.0.0.1)
+      wireless_rtsp.yaml  원격 PC 수신 노드 carla_rtsp_compressed_010용 (브리지 config 아님)
     mkz/
       default.yaml     센서 없음
       wifi.yaml / wired.yaml / wifi_guest.yaml
@@ -34,7 +36,8 @@ config/
 ```
 
 - `vehicle`은 `config/010/<vehicle>/` 폴더 이름입니다 (`ioniq5`, `mkz`, `mustang`, …).
-- `network`(param): `default`(센서 없음, **010 기본**), `wifi`(저대역폭 센서), `wired`(고대역폭).
+- `network`(param): `default`(센서 없음, **010 기본**), `wifi`(저대역폭 센서), `wired`(고대역폭),
+  `wired_rtsp`(RTSP 송출, [카메라와 센서 전송](#카메라와-센서-전송-rtsp-mux)).
   게스트는 `operation_mode:=guest`일 때 `<network>_guest.yaml` (예: `mkz/wifi_guest.yaml`,
   `network:=wifi vehicle:=mkz`). 대역폭은 [네트워크 점검](network_check.md)으로 확인합니다.
 
@@ -261,6 +264,51 @@ for i, p in enumerate(c.get_world().get_map().get_spawn_points()): print(i, p.lo
 | `num_walkers` | `0` | NPC 보행자 수 |
 | `tm_port` | `8000` | Traffic Manager 포트 |
 | `seed` | `-1` | NPC 스폰 위치·blueprint 선택과 Traffic Manager의 난수 seed. 0 미만이면 매번 무작위 |
+
+### 카메라와 센서 전송 (RTSP, mux)
+
+0.10.0 / 1.0 브리지만 지원합니다. 기본값은 모두 꺼져 있어 지금과 같이 DDS로만 발행합니다. 켜면 브리지가
+CARLA PC에서만 시작합니다(`host`가 loopback이나 이 PC의 주소가 아니면 `ValueError`). 사용법은
+[README의 RTSP 송출과 원격 수신](../README.md#rtsp-송출과-원격-수신-0100--10)을 보세요.
+
+```yaml
+    publish_image: false
+    rtsp: {enable: true, url_host: "127.0.0.1", port: 8554, path_prefix: "carla", bitrate_kbps: 4000, key_int: 10}
+    mux: {enable: true, bind: "0.0.0.0", port: 8555, publish_local_dds: false}
+```
+
+| 파라미터 | 기본값 | 설명 |
+|---|---|---|
+| `publish_image` | `true` | `rtsp.enable`일 때 RGB 카메라의 `sensor_msgs/Image`도 이 PC의 DDS에 발행. depth, semantic 카메라는 항상 발행 |
+| `rtsp.enable` | `false` | RGB 카메라를 H.264 RTSP로 송출 (`rtsp://<url_host>:<port>/<path_prefix>/<카메라 이름>`) |
+| `rtsp.url_host` | `127.0.0.1` | 브리지가 publish할 RTSP 서버(MediaMTX) 주소 |
+| `rtsp.port` | `8554` | RTSP 서버 포트 |
+| `rtsp.path_prefix` | `carla` | RTSP path 접두어 |
+| `rtsp.bitrate_kbps` | `4000` | 카메라당 H.264 비트레이트 (kbit/s) |
+| `rtsp.key_int` | `10` | IDR 프레임 간격(프레임). 수신 쪽은 연결 후 최대 이만큼 기다림 |
+| `mux.enable` | `false` | 카메라 이미지 외 토픽(LiDAR, IMU, GNSS, CameraInfo, `/tf`, `/tf_static`, `/clock`, odometry, vehicle_status)을 TCP sensor mux로 송출하고 `vehicle_control_cmd`를 받음 |
+| `mux.bind` | `0.0.0.0` | mux를 listen할 주소 |
+| `mux.port` | `8555` | mux 포트 |
+| `mux.publish_local_dds` | `false` | mux 토픽을 이 PC의 DDS에도 발행 |
+
+`rtsp.port`와 `mux.port`는 `port`, `port + 1`, `port + 2`, `tm_port`, 서로와 달라야 합니다. RTSP 카메라의
+fps는 `sensor_tick`(0이면 `fixed_delta_seconds`)에서 정합니다.
+
+mux 프레임은 `uint32 길이 | uint8 버전 | uint8 플래그(bit 0 latched) | uint16 타입 길이 | 타입(예:
+sensor_msgs/msg/PointCloud2) | uint16 토픽 길이 | 토픽 | CDR 페이로드`입니다(big endian). 클라이언트가 느리면
+오래된 프레임부터 버리고 tick은 기다리지 않습니다.
+
+원격 PC의 수신 노드 `carla_rtsp_compressed_010`(`kiapi_carla_rtsp_compressed.launch.xml`,
+`config/010/<vehicle>/wireless_rtsp.yaml`) 파라미터:
+
+| 파라미터 | 기본값 | 설명 |
+|---|---|---|
+| `rtsp_host`, `rtsp_port`, `path_prefix` | `127.0.0.1`, `8554`, `carla` | CARLA PC의 RTSP 서버 (launch `host:=`가 `rtsp_host`, `mux_host`를 함께 바꿈) |
+| `mux_enable`, `mux_host`, `mux_port` | `true`, `127.0.0.1`, `8555` | 브리지의 sensor mux |
+| `role_name` | `ego_vehicle` | 브리지와 같아야 함. 토픽 `/carla/<role>/<camera>/image/compressed`, frame_id `<role>/<camera>/optical` |
+| `cameras` | `["rgb_front"]` | 받을 RTSP 카메라 이름 (브리지 config의 RGB 카메라 이름) |
+| `jpeg_quality` | `80` | `CompressedImage` JPEG 품질 |
+| `control_topic` | `/carla/<role>/vehicle_control_cmd` | 이 PC에서 구독해 mux로 브리지에 보낼 제어 토픽. `""`이면 끔 |
 
 ## 센서
 

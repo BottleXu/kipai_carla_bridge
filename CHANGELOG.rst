@@ -2,6 +2,34 @@
 Changelog for package kiapi_carla_bridge
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+1.2.0 (2026-12-15)
+------------------
+* RTSP broadcast for the CARLA 0.10.0 / 1.0 bridge, so a remote PC no longer needs CARLA's raw sensor
+  stream (``ioniq5/wired`` needs about 2630 Mbit/s on port 2001):
+
+  * ``rtsp.*``: RGB cameras go out as H.264 (x264enc, zerolatency) to MediaMTX,
+    ``rtsp://<url_host>:8554/carla/<camera>``, about 4 Mbit/s per camera. ``publish_image`` keeps
+    ``sensor_msgs/Image`` on the local DDS as well. Depth and semantic cameras always publish ``Image``.
+  * The CARLA simulation stamp (sec, nanosec, frame) travels in an H.264 SEI per frame
+    (``h264_sei.py``), so the remote ``CompressedImage`` stamp matches LiDAR and TF.
+  * ``mux.*``: TCP sensor mux (port 8555) for LiDAR, IMU, GNSS, CameraInfo, ``/tf``, ``/tf_static``
+    (re-sent to each new client), ``/clock``, odometry and vehicle_status as CDR; ``vehicle_control_cmd``
+    comes back on it. Slow clients drop the oldest frames, the tick never waits.
+  * The bridge refuses to start with ``rtsp.enable`` / ``mux.enable`` unless ``host`` is local, and if
+    ``rtsp.port`` / ``mux.port`` collide with ``port``, ``port+1``, ``port+2`` or ``tm_port``.
+
+* New ``carla_rtsp_compressed_010`` (``kiapi_carla_rtsp_compressed.launch.xml``) for the remote PC:
+  RTSP → ``/carla/<role>/<camera>/image/compressed`` (JPEG), mux → local DDS, local
+  ``vehicle_control_cmd`` → bridge. No CARLA client or DDS between the hosts needed.
+* New configs ``config/010/ioniq5/wired_rtsp.yaml`` (bridge on the CARLA PC) and
+  ``wireless_rtsp.yaml`` (remote node).
+* ``/tf`` and ``/tf_static`` are published by plain publishers (same QoS as the tf2 broadcasters) so they
+  can be routed to the mux.
+* Docker: GStreamer packages in the image, ``mediamtx`` service and ``docker/mediamtx.yml`` (RTSP 8554
+  only). Image ``kiapi/carla_bridge:1.2.0``.
+* Docs: README "RTSP 송출과 원격 수신", ``docs/config.md`` transport parameters,
+  ``docs/network_check.md`` ``wired_rtsp`` bandwidth.
+
 1.1.1 (2026-12-09)
 ------------------
 * ``config/010/ioniq5/wired.yaml``: reduce all seven RGB cameras to 1280×720 (was 1920×1080; the

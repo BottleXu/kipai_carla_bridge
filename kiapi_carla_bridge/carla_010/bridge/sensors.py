@@ -151,14 +151,23 @@ class BridgeSensor:
 
 
 class CameraSensor(BridgeSensor):
+    """
+    RGB cameras go out as H.264 RTSP when the node has rtsp.enable; sensor_msgs/Image is then only
+    published with publish_image. Depth and semantic cameras always publish Image (H.264 would ruin them).
+    """
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.optical_frame_id = self.frame_id + '/optical'
-        self.image_pub = self.node.create_publisher(Image, self.topic + '/image', 10)
-        self.info_pub = self.node.create_publisher(CameraInfo, self.topic + '/camera_info', 10)
         self.type_id = self.actor.type_id
         self._camera_info = self._build_camera_info()
+        self.rtsp = None
+        if self.type_id.startswith('sensor.camera.rgb'):
+            self.rtsp = self.node.create_rtsp_stream(self.sensor_id, self._camera_info.width,
+                                                     self._camera_info.height, self._sensor_tick)
+        self.image_pub = self.node.create_publisher(Image, self.topic + '/image', 10) \
+            if self.rtsp is None or self.node.publish_image else None
+        self.info_pub = self.node.create_bridge_publisher(CameraInfo, self.topic + '/camera_info', 10)
 
     def _build_camera_info(self):
         info = CameraInfo()
@@ -187,6 +196,12 @@ class CameraSensor(BridgeSensor):
 
     def publish(self, image):
         header = make_header(self.optical_frame_id, image.timestamp)
+        self._camera_info.header = header
+        self.info_pub.publish(self._camera_info)
+        if self.rtsp is not None:
+            self.rtsp.push(image.raw_data, header.stamp.sec, header.stamp.nanosec, image.frame)
+        if self.image_pub is None:
+            return
         msg = Image()
         msg.header = header
         msg.height = image.height
@@ -207,10 +222,13 @@ class CameraSensor(BridgeSensor):
             msg.encoding = 'bgra8'
             msg.step = image.width * 4
             msg.data = array.array('B', bytes(image.raw_data))
-
-        self._camera_info.header = header
-        self.info_pub.publish(self._camera_info)
         self.image_pub.publish(msg)
+
+    def destroy(self):
+        super().destroy()
+        if self.rtsp is not None:
+            self.rtsp.close()
+            self.rtsp = None
 
 
 class LidarSensor(BridgeSensor):
@@ -224,7 +242,7 @@ class LidarSensor(BridgeSensor):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.pub = self.node.create_publisher(PointCloud2, self.topic, 10)
+        self.pub = self.node.create_bridge_publisher(PointCloud2, self.topic, 10)
 
     @staticmethod
     def _points(measurement):
@@ -348,7 +366,7 @@ class ImuSensor(BridgeSensor):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.pub = self.node.create_publisher(Imu, self.topic, 10)
+        self.pub = self.node.create_bridge_publisher(Imu, self.topic, 10)
 
     def publish(self, measurement):
         msg = Imu()
@@ -372,7 +390,7 @@ class GnssSensor(BridgeSensor):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.pub = self.node.create_publisher(NavSatFix, self.topic, 10)
+        self.pub = self.node.create_bridge_publisher(NavSatFix, self.topic, 10)
         self._fix_lock = threading.Lock()
         self._latest_fix = None
 

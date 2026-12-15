@@ -2,7 +2,7 @@
 <?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
 <package format="3">
   <name>kiapi_carla_bridge</name>
-  <version>1.1.1</version>
+  <version>1.2.0</version>
   <description>Minimal ROS 2 bridge for a (remote) CARLA 1.0 / 0.10.0 (UE5) or 0.9.16 server: spawns an ego vehicle and sensors, publishes sensor_msgs/TF/odometry and applies raw vehicle control commands. Also shows the teleoperation server view (display_info_msgs) and an Autoware vehicle (pose, tracked objects, trajectory) in CARLA UE5.</description>
   <maintainer email="kiapi@todo.todo">kiapi</maintainer>
   <license>MIT</license>
@@ -18,6 +18,7 @@
   <exec_depend>nav_msgs</exec_depend>
   <exec_depend>rosgraph_msgs</exec_depend>
   <exec_depend>tf2_ros</exec_depend>
+  <exec_depend>tf2_msgs</exec_depend>
   <depend>carla_msgs</depend>
   <depend>carla_common</depend>
   <depend>display_info_msgs</depend>
@@ -30,6 +31,12 @@
   <exec_depend>python3-yaml</exec_depend>
   <exec_depend>python3-psutil</exec_depend>
   <exec_depend>python3-pyqt5</exec_depend>
+  <exec_depend>python3-gi</exec_depend>
+  <exec_depend>gstreamer1.0-plugins-base</exec_depend>
+  <exec_depend>gstreamer1.0-plugins-good</exec_depend>
+  <exec_depend>gstreamer1.0-plugins-bad</exec_depend>
+  <exec_depend>gstreamer1.0-plugins-ugly</exec_depend>
+  <exec_depend>gstreamer1.0-libav</exec_depend>
   <exec_depend>ament_index_python</exec_depend>
   <exec_depend>launch</exec_depend>
   <exec_depend>launch_ros</exec_depend>
