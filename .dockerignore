@@ -1,0 +1,19 @@
+**/__pycache__
+**/*.pyc
+Dockerfile
+.dockerignore
+
+# Not installed by CMakeLists.txt: OSM/PCD maps (only map_projector_info.yaml is installed) and the
+# shapefile side files (only *.shp, *.shx, *.dbf, *.prj, *.cpg are installed).
+config/osm/**/*.pcd
+config/osm/**/*.osm
+config/osm/**/KIAPI_SHP
+maps/**/*.sbn
+maps/**/*.sbx
+maps/**/*.qix
+maps/**/*.qmd
+maps/**/*.xml
+maps/**/*.ini
+maps/**/*.idx
+maps/**/*.trk
+maps/**/*.xdp

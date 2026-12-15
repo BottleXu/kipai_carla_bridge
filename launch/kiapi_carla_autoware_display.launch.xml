@@ -1,0 +1,66 @@
+<launch>
+  <!-- Shows an Autoware vehicle in CARLA 0.10.0 (digital twin): the ego pose as a vehicle actor, the tracked
+       objects as boxes and actors, and the local trajectory as a line on the road. Optionally moves the
+       spectator with the ego vehicle. Never ticks the world. -->
+  <!-- Reads host, port, mode.subscribe.autoware.map_projector_info and the view defaults from
+       share/kiapi_carla_bridge/config/010/<vehicle>/<network>.yaml. -->
+  <arg name="network" default="default" description="Param file stem: default | wifi | wired | ..."/>
+  <arg name="vehicle" default="ioniq5" description="Bridge config vehicle folder: ioniq5 | mkz | ..."/>
+  <arg name="params_file" default="$(find-pkg-share kiapi_carla_bridge)/config/010/$(var vehicle)/$(var network).yaml"
+       description="Full path of the bridge config, instead of network/vehicle"/>
+
+  <!-- Empty arguments keep the value from the config file or the node default. -->
+  <arg name="host" default="" description="IP of the CARLA server"/>
+  <arg name="port" default="" description="RPC port of the CARLA server"/>
+  <arg name="pose_topic" default="/localization/kinematic_state" description="nav_msgs/Odometry of the ego vehicle (base_link), none: off"/>
+  <arg name="objects_topic" default="/perception/object_recognition/tracking/objects"
+       description="autoware_perception_msgs/TrackedObjects, none: off"/>
+  <arg name="trajectory_topic" default="/planning/trajectory"
+       description="autoware_planning_msgs/Trajectory (Autoware before 2025: /planning/scenario_planning/trajectory), none: off"/>
+  <arg name="route_topic" default="/planning/trajectory_generator/neural_network_based_planner/diffusion_planner_node/debug/route_marker"
+       description="visualization_msgs/MarkerArray with the route lane bounds (LINE_STRIP lane_lb / lane_rb), none: off"/>
+  <arg name="display_config_file" default="autoware/autoware_display.yaml"
+       description="Display items on/off, ego model, blueprint and color per classification; relative to share/kiapi_carla_bridge/config"/>
+  <arg name="map_frame" default="osm" description="Autoware map frame: osm (map_projector_info) | utm (UTM52N) | carla (CARLA world, map kiapi_260107_carla)"/>
+  <arg name="map_projector_info" default="" description="Autoware map_projector_info.yaml for map_frame osm (default: mode.subscribe.autoware.map_projector_info of the config); relative to share/kiapi_carla_bridge/config"/>
+  <arg name="grid_convergence" default="true" description="Undo the UTM grid convergence rotation of the bridge (map_frame osm, utm)"/>
+  <arg name="utm_origin" default="" description="'easting,northing' of the CARLA origin in UTM52N (default: OpenDRIVE header)"/>
+
+  <arg name="camera_mode" default="none" description="Spectator: none | ego"/>
+  <!-- View of camera_mode ego: defaults are in the config file (camera_view, chase_*, top_*, view_yaw_offset). -->
+  <arg name="camera_view" default="" description="camera_mode ego: chase | top"/>
+  <arg name="chase_distance" default="" description="chase view: distance behind the vehicle [m]"/>
+  <arg name="chase_height" default="" description="chase view: height above the vehicle [m]"/>
+  <arg name="chase_pitch" default="" description="chase view: camera pitch [deg]"/>
+  <arg name="top_height" default="" description="top view: height above the vehicle [m]"/>
+  <arg name="top_follow_yaw" default="" description="top view: rotate with the vehicle heading"/>
+  <arg name="view_yaw_offset" default="" description="orbit around the vehicle (chase) / view rotation (top) [deg]"/>
+
+  <!-- XML params cannot be conditional: an empty argument is written to unset.<name> instead,
+       which leaves <name> untouched. -->
+  <node pkg="kiapi_carla_bridge" exec="carla_autoware_display_010" name="autoware_display" namespace="autoware"
+        output="screen">
+    <param from="$(var params_file)"/>
+    <param name="$(eval '&quot;host&quot; if &quot;$(var host)&quot; else &quot;unset.host&quot;')" value="$(var host)"/>
+    <param name="$(eval '&quot;port&quot; if &quot;$(var port)&quot; else &quot;unset.port&quot;')" value="$(var port)"/>
+    <param name="$(eval '&quot;map_projector_info&quot; if &quot;$(var map_projector_info)&quot; else &quot;unset.map_projector_info&quot;')"
+           value="$(var map_projector_info)"/>
+    <param name="$(eval '&quot;utm_origin&quot; if &quot;$(var utm_origin)&quot; else &quot;unset.utm_origin&quot;')"
+           value="$(var utm_origin)"/>
+    <param name="pose_topic" value="$(var pose_topic)"/>
+    <param name="objects_topic" value="$(var objects_topic)"/>
+    <param name="trajectory_topic" value="$(var trajectory_topic)"/>
+    <param name="route_topic" value="$(var route_topic)"/>
+    <param name="display_config_file" value="$(var display_config_file)"/>
+    <param name="map_frame" value="$(var map_frame)"/>
+    <param name="grid_convergence" value="$(var grid_convergence)"/>
+    <param name="camera_mode" value="$(var camera_mode)"/>
+    <param name="$(eval '&quot;camera_view&quot; if &quot;$(var camera_view)&quot; else &quot;unset.camera_view&quot;')" value="$(var camera_view)"/>
+    <param name="$(eval '&quot;chase_distance&quot; if &quot;$(var chase_distance)&quot; else &quot;unset.chase_distance&quot;')" value="$(var chase_distance)"/>
+    <param name="$(eval '&quot;chase_height&quot; if &quot;$(var chase_height)&quot; else &quot;unset.chase_height&quot;')" value="$(var chase_height)"/>
+    <param name="$(eval '&quot;chase_pitch&quot; if &quot;$(var chase_pitch)&quot; else &quot;unset.chase_pitch&quot;')" value="$(var chase_pitch)"/>
+    <param name="$(eval '&quot;top_height&quot; if &quot;$(var top_height)&quot; else &quot;unset.top_height&quot;')" value="$(var top_height)"/>
+    <param name="$(eval '&quot;top_follow_yaw&quot; if &quot;$(var top_follow_yaw)&quot; else &quot;unset.top_follow_yaw&quot;')" value="$(var top_follow_yaw)"/>
+    <param name="$(eval '&quot;view_yaw_offset&quot; if &quot;$(var view_yaw_offset)&quot; else &quot;unset.view_yaw_offset&quot;')" value="$(var view_yaw_offset)"/>
+  </node>
+</launch>

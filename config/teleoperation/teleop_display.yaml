@@ -1,0 +1,38 @@
+display:
+  vehicles: true
+  vehicle_label: true
+  vehicle_heading: false
+  vehicle_path: true
+  risk_range: false
+  vehicle_objects: true
+  infra_objects: true
+  object_actors: true
+  object_box: true
+  object_arrow: false
+  object_label: true
+  infra_label: false
+  infra_range: false
+vehicle_models:
+  default:
+    blueprint: vehicle.kiapi.ioniq5
+    offset_x: 0.0
+  vehicles:
+    1:
+      blueprint: vehicle.kiapi.ioniq5
+object_models:
+  unknown: vehicle.ambulance.ford
+  truck: vehicle.kiapi.ioniq5
+  bus: vehicle.fuso.mitsubishi
+  pedestrian: walker.pedestrian.0031
+  bicycle: null
+  car: null
+infra_cameras:
+  default:
+    height: null
+    min_height: 20.0
+    yaw: 0.0
+    pitch: -89.9
+    offset:
+    - 0.0
+    - 0.0
+  infras: {}

@@ -1,0 +1,150 @@
+# CARLA 0.10.0 (UE5) variant of 916/wired_model3.yaml for a wired gigabit link.
+# Select with: ros2 launch kiapi_carla_bridge kiapi_carla_bridge.launch.xml vehicle:=mkz network:=wired
+# 0.10.0 ships only Town10HD_Opt, Mine_01 and Town15 and a reduced vehicle roster
+# (no vehicle.tesla.model3).
+/**:
+  ros__parameters:
+    # CARLA server connection
+    host: "192.168.13.45"
+    port: 2000
+    timeout: 10.0
+    # Map to load. "" keeps the current map. Only applied with mode.operation own.
+    town: "Town10HD_Opt"
+
+    # Simulation (only applied when this node ticks: mode.operation own or attach)
+    fixed_delta_seconds: 0.05
+    # Wall-clock pacing when this node owns the tick: 1.0 = real time, <= 0 = as fast as possible
+    real_time_factor: 1.0
+    # Max time to wait for world.tick() / world.wait_for_tick() [s, wall clock]
+    tick_timeout: 10.0
+    # Max time to wait for a sensor to deliver the current frame [s, wall clock]
+    sensor_timeout: 1.0
+
+    # Ego vehicle
+    role_name: "ego_vehicle"
+    vehicle_filter: "vehicle.lincoln.mkz"
+    # "x,y,z,roll,pitch,yaw" in CARLA coordinates (m, deg). "" uses the map spawn point below.
+    spawn_point: ""
+    spawn_point_index: 0
+
+    # Control
+    enable_control: true
+    # Brake if no command was received for this long [s, simulation time]
+    cmd_timeout: 0.5
+    # Hold the next tick until a new command arrives (lock-step with the controller)
+    wait_for_command: false
+
+    # Mode. The select keys (operation, transform, publish.select, subscribe.select) pick one option;
+    # the settings of every option are kept, so switching is one line here or one launch argument.
+    mode:
+      # Tick and vehicle ownership
+      #   own:            spawn the vehicle and tick the world (synchronous mode)
+      #   attach:         use the vehicle with role_name spawned by another client, tick the world
+      #   passive_attach: another client (manual_control.py, scenario runner) ticks and owns the
+      #                   vehicle; the bridge only publishes (and applies commands if enable_control)
+      #   guest:          another bridge ticks; spawn an own vehicle (launch with operation_mode:=guest)
+      operation: "own"
+      # Ego pose
+      #   publish:   CARLA pose -> odometry and TF map -> <role_name>, see publish.select
+      #   subscribe: external pose -> vehicle (physics off, set_transform every tick), see subscribe;
+      #              no ego odometry/TF, vehicle_control_cmd not applied; sensors still published
+      #   none:      odometry in map, no ego pose TF
+      # Sensor static TFs below <role_name> are published in every mode.
+      transform: "publish"
+
+      # operation attach, passive_attach
+      attach:
+        sensors: "spawn"        # spawn: attach the sensors below, existing: use the sensors on the vehicle
+        timeout: 30.0           # [s, wall clock] wait for the vehicle
+
+      # transform publish
+      publish:
+        #   direct:   map -> ego_vehicle (CARLA world in ROS convention)
+        #   evaluate: map -> carla_truth (static identity), carla_truth -> ego_vehicle
+        #             (ground truth next to a localization stack that publishes map -> base_link)
+        #   gnss:     map -> ego_vehicle with map in UTM52N (EPSG:32652): position from the GNSS sensor
+        #             (lat/lon/alt, mount offset removed), orientation from CARLA rotated by the UTM
+        #             grid convergence. Needs a sensor.other.gnss sensor.
+        #   osm_based_gnss: like gnss, but map is the local frame of the lanelet2/OSM map given by
+        #             map_projector_info (LocalCartesianUTM: UTM minus map origin, z = altitude - origin altitude)
+        #   truth_utm: like gnss, but the position is the CARLA ground truth (snapshot location converted
+        #             with the geoReference and offset of the OpenDRIVE header) instead of the GNSS fix:
+        #             always the current frame, no wait for the GNSS sensor, no noise. No GNSS sensor needed.
+        #   osm_based_truth: like osm_based_gnss with the truth_utm position
+        # odometry header.frame_id is carla_truth with evaluate, map otherwise.
+        select: "direct"
+        # Autoware map_projector_info.yaml for osm_based_gnss and osm_based_truth. Relative paths are
+        # resolved against share/kiapi_carla_bridge/config.
+        map_projector_info: "osm/kiapi_260107/map_projector_info.yaml"
+
+      # transform subscribe
+      subscribe:
+        select: "autoware"      # autoware | teleop
+        stale_timeout: 1.0      # [s] older poses are not applied (the vehicle holds the last one)
+        z_offset: 0.0           # [m] above the road surface
+        # nav_msgs/Odometry of base_link in the Autoware map frame (header.frame_id map)
+        autoware:
+          topic: "/localization/kinematic_state"
+          map_frame: "osm"      # osm: map_projector_info local frame | utm: UTM52N | carla: CARLA (direct)
+          map_projector_info: "osm/kiapi_260107/map_projector_info.yaml"
+          grid_convergence: true  # undo the UTM grid convergence of the bridge's osm/utm poses
+          offset_x: 0.0         # [m] base_link -> actor origin, forward; measure with carla_vehicle_info_010
+        # display_info_msgs/DisplayInfoTransmit of the teleoperation server (UTM52N, compass heading)
+        teleop:
+          topic: "/server/display_out"
+          vehicle_id: 1         # vehicle_id to follow
+          offset_x: 0.0         # [m] server position -> actor origin, forward
+          heading_offset_deg: 0.0
+          utm_origin: ""        # CARLA origin in UTM52N 'easting, northing'; "": OpenDRIVE header
+
+    # Spectator camera: carla_simple_tracking_camera (view) and teleoperation/teleop_display
+    # (camera_view, camera_mode vehicle). The carla_gui view buttons start from and reset to these.
+    view: "chase"            # tracking camera: chase | top | free
+    camera_view: "chase"     # teleop display: chase | top
+    chase_distance: 8.0      # [m] behind the vehicle
+    chase_height: 3.0        # [m] above the vehicle
+    chase_pitch: -15.0       # [deg]
+    top_height: 50.0         # [m] above the vehicle
+    top_follow_yaw: false    # top view turns with the vehicle
+    view_yaw_offset: 0.0     # [deg] orbit around the vehicle (chase) / view rotation (top)
+
+    # NPC traffic (0 disables)
+    num_vehicles: 0
+    num_walkers: 0
+    tm_port: 8000
+    # < 0: random
+    seed: -1
+
+    # Sensors attached to the ego vehicle.
+    # spawn_point: [x, y, z, roll, pitch, yaw] relative to the vehicle in CARLA coordinates
+    #   (x forward, y right, z up; meters / degrees).
+    # attributes: CARLA blueprint attributes. Without sensor_tick a sensor produces data every
+    #   tick; to save bandwidth set sensor_tick to a multiple of fixed_delta_seconds (e.g. 0.1).
+    # Supported types: sensor.camera.rgb, sensor.camera.depth,
+    #   sensor.camera.semantic_segmentation, sensor.lidar.ray_cast,
+    #   sensor.other.imu, sensor.other.gnss
+    sensor_names: ["rgb_front", "lidar", "imu", "gnss"]
+    sensors:
+      rgb_front:
+        type: "sensor.camera.rgb"
+        spawn_point: [2.0, 0.0, 2.0, 0.0, 0.0, 0.0]
+        attributes:
+          image_size_x: 800
+          image_size_y: 600
+          fov: 90.0
+      lidar:
+        type: "sensor.lidar.ray_cast"
+        spawn_point: [0.0, 0.0, 2.4, 0.0, 0.0, 0.0]
+        attributes:
+          range: 50.0
+          channels: 32
+          points_per_second: 320000
+          upper_fov: 2.0
+          lower_fov: -26.8
+          rotation_frequency: 20.0
+      imu:
+        type: "sensor.other.imu"
+        spawn_point: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+      gnss:
+        type: "sensor.other.gnss"
+        spawn_point: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]

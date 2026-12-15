@@ -1,0 +1,36 @@
+# LiDAR calibration from rosbags, written by carla_lidar_calibrate_010. Reference for "carla_lidar_calibrate_010 live".
+tool: carla_lidar_calibrate_010
+created: '2026-11-13 17:24:46'
+sensor: lidar
+lidar_frame: velodyne_top
+rear_axle: -1.484
+origin_height: 0.022
+nominal:
+  xyz: [1.2, 0.0, 2.0661]
+  rpy_deg: [0.0, -0.0, 0.0]
+ground: {z0: -0.0735, forward_deg: 1.0493, left_deg: -0.2743}
+pose_ros: [1.2, 0.0, 2.1173, 0.2743, 1.0493, 0.0025]
+spawn_point: [-0.284, 0.0, 2.095, 0.27, -1.05, 0.0]
+channel_angles: [-25.03, -19.59, -16.04, -13.57, -11.74, -10.35, -9.24, -8.35, -7.65, -7.15, -6.85, -6.65, -6.5, -6.39, -6.28,
+  -6.17, -6.06, -5.95, -5.84, -5.73, -5.62, -5.51, -5.4, -5.29, -5.18, -5.07, -4.96, -4.85, -4.74, -4.63, -4.52, -4.41, -4.3,
+  -4.19, -4.08, -3.97, -3.86, -3.75, -3.64, -3.53, -3.42, -3.31, -3.2, -3.09, -2.98, -2.87, -2.76, -2.65, -2.54, -2.43, -2.32,
+  -2.21, -2.1, -1.99, -1.88, -1.77, -1.66, -1.55, -1.44, -1.33, -1.22, -1.11, -1.0, -0.89, -0.78, -0.67, -0.56, -0.45, -0.34,
+  -0.23, -0.12, -0.01, 0.1, 0.21, 0.32, 0.43, 0.54, 0.65, 0.76, 0.87, 0.98, 1.09, 1.2, 1.31, 1.42, 1.53, 1.64, 1.75, 1.86,
+  1.97, 2.08, 2.19, 2.3, 2.41, 2.52, 2.63, 2.74, 2.85, 2.96, 3.07, 3.18, 3.29, 3.4, 3.51, 3.62, 3.73, 3.84, 3.95, 4.06, 4.17,
+  4.28, 4.39, 4.5, 4.61, 4.72, 4.83, 4.98, 5.18, 5.43, 5.73, 6.08, 6.48, 6.98, 7.58, 8.43, 9.7, 11.75, 15.0]
+scan: {rate: 10.001, az_step: 0.2113, points: 173811}
+frames: 679
+bags:
+  case_3: {quasi: 137, frames: 207, z0: -0.0877, pitch: 1.0589, roll: -0.3644, imu_pitch: -0.7729, imu_roll: 1.0194, ndt_pitch: 1.1493,
+    grade_p95: 0.3944, rate: 10.0007, az_step: 0.2113, points: 170542, empty_bins: 0}
+  case_4: {quasi: 146, frames: 206, z0: -0.0844, pitch: 1.036, roll: -0.3285, imu_pitch: -0.7369, imu_roll: 0.9707, ndt_pitch: 1.1554,
+    grade_p95: 0.3874, rate: 10.0006, az_step: 0.2113, points: 170622, empty_bins: 0}
+  case_5: {quasi: 135, frames: 207, z0: -0.0626, pitch: 1.0579, roll: -0.2268, imu_pitch: -1.0158, imu_roll: 0.9973, ndt_pitch: 1.1756,
+    grade_p95: 0.3716, rate: 10.0006, az_step: 0.2112, points: 174814, empty_bins: 0}
+  case_6: {quasi: 141, frames: 195, z0: -0.0571, pitch: 1.05, roll: -0.1821, imu_pitch: -1.0435, imu_roll: 0.9964, ndt_pitch: 1.1702,
+    grade_p95: 0.416, rate: 10.0007, az_step: 0.2113, points: 175206, empty_bins: 0}
+  case_7: {quasi: 44, frames: 155, z0: -0.0842, pitch: 1.0649, roll: -0.3768, imu_pitch: -0.9418, imu_roll: 0.9715, ndt_pitch: 1.0847,
+    grade_p95: 0.5163, rate: 10.0006, az_step: 0.2109, points: 172808, empty_bins: 0, excluded: only 44 quasi-static frames
+      (< 50)}
+  case_8: {quasi: 120, frames: 176, z0: -0.0576, pitch: 1.0455, roll: -0.1968, imu_pitch: -1.059, imu_roll: 0.9985, ndt_pitch: 1.1791,
+    grade_p95: 0.4433, rate: 10.0007, az_step: 0.2113, points: 174947, empty_bins: 0}

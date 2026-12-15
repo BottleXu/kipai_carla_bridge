@@ -1,0 +1,30 @@
+# Remote PC side of wired_rtsp_broadcast.yaml: carla_rtsp_stream_010 reads the bridge on the CARLA PC and
+# republishes it on this PC's DDS (no DDS between the hosts, so a wireless link is enough):
+#   rtsp://<rtsp_host>:8554/carla/<camera> -> /carla/<role_name>/<camera>/image/compressed (JPEG, CARLA stamp)
+#   sensor mux <mux_host>:8555 (small)     -> IMU, GNSS, CameraInfo, /tf, /tf_static, /clock, odometry
+#   sensor mux <mux_host>:8556 (lidar)     -> PointCloud2 (CompressedPointCloud2 is decoded here)
+#   control_topic                          -> vehicle_control_cmd of the bridge (over the small mux)
+# Link budget: 7 x ~4 Mbit/s H.264 + LiDAR (raw ~220 Mbit/s; zstd/draco much less) + small topics.
+# Docker: scripts/docker_run_compose.sh run ros2 launch kiapi_carla_bridge \
+#   kiapi_carla_rtsp_stream.launch.xml host:=<CARLA_PC_IP>
+# Local colcon: scripts/run_rtsp_stream.sh host:=<CARLA_PC_IP>
+# Select with: ros2 launch kiapi_carla_bridge kiapi_carla_rtsp_stream.launch.xml vehicle:=ioniq5 network:=wireless_rtsp_stream
+/**:
+  ros__parameters:
+    # CARLA PC (MediaMTX and the bridge's sensor mux)
+    rtsp_host: "192.168.13.45"
+    rtsp_port: 8554
+    path_prefix: "carla"
+    mux_enable: true
+    mux_host: "192.168.13.45"
+    mux_port: 8555
+    mux_lidar_port: 8556
+
+    # Must match role_name and the RGB camera names of wired_rtsp_broadcast.yaml
+    role_name: "ego_vehicle"
+    cameras: ["rgb_front", "rgb_cross_left", "rgb_front_wide", "rgb_cross_right",
+              "rgb_rear_left", "rgb_rear_right", "rgb_front_tele"]
+    jpeg_quality: 80
+
+    # Local vehicle_control_cmd forwarded to the bridge; "" disables
+    control_topic: "/carla/ego_vehicle/vehicle_control_cmd"
