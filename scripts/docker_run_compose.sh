@@ -13,17 +13,17 @@
 #   scripts/docker_run_compose.sh net-check                  # carla_net_check_010
 #   scripts/docker_run_compose.sh launch vehicle:=mkz network:=wifi
 #   scripts/docker_run_compose.sh run ros2 topic list        # arbitrary command in the container
-#   scripts/docker_run_compose.sh mediamtx                   # RTSP server for network:=wired_rtsp (CARLA PC)
+#   scripts/docker_run_compose.sh mediamtx                   # RTSP server for network:=wired_rtsp_broadcast (CARLA PC)
 #   scripts/docker_run_compose.sh mediamtx down              # stop MediaMTX
-#   scripts/docker_run_compose.sh launch network:=wired_rtsp gui:=true   # RTSP bridge (+ GUI)
-#   scripts/docker_run_compose.sh launch network:=wired_rtsp             # RTSP bridge (no GUI)
+#   scripts/docker_run_compose.sh launch network:=wired_rtsp_broadcast gui:=true   # RTSP bridge (+ GUI)
+#   scripts/docker_run_compose.sh launch network:=wired_rtsp_broadcast             # RTSP bridge (no GUI)
 #   scripts/docker_run_compose.sh run ros2 launch kiapi_carla_bridge \
-#       kiapi_carla_rtsp_compressed.launch.xml host:=192.168.13.45       # remote receive
+#       kiapi_carla_rtsp_stream.launch.xml host:=192.168.13.45       # remote receive
 #   CARLA_VERSION=0.9.16 scripts/docker_run_compose.sh build
 #   scripts/docker_run_compose.sh down                       # stop compose services (if any)
 #   scripts/docker_run_compose.sh --help
 #
-# MediaMTX only (no bridge launch): scripts/docker_rtsp_bridge.sh
+# MediaMTX only (no bridge launch): scripts/docker_rtsp_broadcast.sh
 set -euo pipefail
 
 SCRIPT_DIR=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)

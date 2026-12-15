@@ -149,12 +149,12 @@ docker compose -f docker/compose.yaml run --rm bridge ros2 run kiapi_carla_bridg
 docker compose -f docker/compose.yaml run --rm bridge bash  # ROS 환경이 source된 셸
 # RTSP — docker_* = Docker 이미지, run_* = 로컬 colcon 워크스페이스
 scripts/docker_run_compose.sh build                         # 1.2.0 이미지 (GStreamer 포함)
-scripts/docker_rtsp_bridge.sh                               # CARLA PC: MediaMTX만 시작 (브리지는 직접 launch)
-scripts/docker_run_compose.sh launch network:=wired_rtsp gui:=true
+scripts/docker_rtsp_broadcast.sh                               # CARLA PC: MediaMTX만 시작 (브리지는 직접 launch)
+scripts/docker_run_compose.sh launch network:=wired_rtsp_broadcast gui:=true
 scripts/docker_run_compose.sh run ros2 launch kiapi_carla_bridge \
-  kiapi_carla_rtsp_compressed.launch.xml host:=192.168.13.45
-scripts/docker_rtsp_bridge.sh down                          # MediaMTX 중지
-# 로컬 (source install/setup.bash 후): scripts/run_rtsp_bridge.sh / run_rtsp_compressed.sh
+  kiapi_carla_rtsp_stream.launch.xml host:=192.168.13.45
+scripts/docker_rtsp_broadcast.sh down                          # MediaMTX 중지
+# 로컬 (source install/setup.bash 후): scripts/run_rtsp_broadcast.sh / run_rtsp_stream.sh
 ```
 
 - 네트워크와 IPC는 호스트와 공유합니다(`network_mode: host`, `ipc: host`). CARLA 포트와 ROS 2 토픽을
@@ -209,13 +209,13 @@ ros2 launch kiapi_carla_bridge kiapi_carla_bridge.launch.xml network:=wifi
 ros2 launch kiapi_carla_bridge kiapi_carla_bridge.launch.xml network:=wired
 ros2 launch kiapi_carla_bridge kiapi_carla_bridge.launch.xml network:=wired vehicle:=mkz
 
-# RTSP 송출 (ioniq5/wired_rtsp, CARLA PC에서만) + 원격 PC 수신
-scripts/docker_rtsp_bridge.sh                                                               # Docker: MediaMTX만
-scripts/docker_run_compose.sh launch network:=wired_rtsp gui:=true                          # Docker: 브리지 (+ GUI)
+# RTSP 송출 (ioniq5/wired_rtsp_broadcast, CARLA PC에서만) + 원격 PC 수신
+scripts/docker_rtsp_broadcast.sh                                                               # Docker: MediaMTX만
+scripts/docker_run_compose.sh launch network:=wired_rtsp_broadcast gui:=true                          # Docker: 브리지 (+ GUI)
 scripts/docker_run_compose.sh run ros2 launch kiapi_carla_bridge \
-  kiapi_carla_rtsp_compressed.launch.xml host:=192.168.13.45                                # Docker: 원격 수신
-scripts/run_rtsp_bridge.sh                                                                  # 로컬 colcon (source install/setup.bash)
-scripts/run_rtsp_compressed.sh host:=192.168.13.45                                          # 로컬 colcon
+  kiapi_carla_rtsp_stream.launch.xml host:=192.168.13.45                                # Docker: 원격 수신
+scripts/run_rtsp_broadcast.sh                                                                  # 로컬 colcon (source install/setup.bash)
+scripts/run_rtsp_stream.sh host:=192.168.13.45                                          # 로컬 colcon
 
 # CARLA 0.9.16 서버 (916/wifi_model3, 916/wired_model3)
 ros2 launch kiapi_carla_bridge kiapi_carla_bridge.launch.xml version:=916 vehicle:=model3
@@ -254,7 +254,7 @@ Ctrl+C로 종료합니다. 종료 시 노드는 자신이 스폰한 모든 액�
 | 인자 | 기본값 | 설명 |
 |---|---|---|
 | `version` | `010` | `010`(CARLA UE5 1.0/0.10.0, `*_010` 실행 파일) 또는 `916`(CARLA 0.9.16). 설치된 Python 클라이언트와 같아야 함 |
-| `network` | `default` (010) / `wifi` (916) | param stem: `default`(센서 없음), `wifi`, `wired`, `wired_rtsp`([RTSP 송출](#rtsp-송출과-원격-수신-0100--10), CARLA PC에서만), … |
+| `network` | `default` (010) / `wifi` (916) | param stem: `default`(센서 없음), `wifi`, `wired`, `wired_rtsp_broadcast`([RTSP 송출](#rtsp-송출과-원격-수신-0100--10), CARLA PC에서만), … |
 | `vehicle` | `ioniq5` (010) / `model3` (916) | `config/010/<vehicle>/` 폴더 (`ioniq5`, `mkz`, `mustang`, …) 또는 916 이름 |
 | `operation_mode` | config (`own`) | `mode.operation`: `own`, `attach`, `passive_attach`, `guest`. [동작 모드](#동작-모드). `guest`이면 `<vehicle>/<network>_guest.yaml`을 읽고 `mode.operation guest`와 NPC 0을 강제하며 트래킹 카메라를 띄우지 않음([게스트 모드](docs/guest_mode.md)) |
 | `transform_mode` | config (`publish`) | `mode.transform`: `publish`, `subscribe`(010), `none`. [Transform 모드](#transform-모드) |
@@ -299,7 +299,7 @@ Ctrl+C로 종료합니다. 종료 시 노드는 자신이 스폰한 모든 액�
 | `/carla/<role>/vehicle_status` | `carla_msgs/CarlaEgoVehicleStatus` | 발행 |
 | `/carla/<role>/vehicle_control_cmd` | `carla_msgs/CarlaEgoVehicleControl` | 구독 (`transform subscribe`에서는 구독 안 함) |
 | `/carla/<role>/<sensor>/image`, `.../camera_info` | `sensor_msgs/Image`, `CameraInfo` | 발행 (카메라). `rtsp.enable`이면 RGB 카메라의 `image`는 `publish_image: true`일 때만 |
-| `/carla/<role>/<sensor>/image/compressed` | `sensor_msgs/CompressedImage` (JPEG) | 원격 PC의 `carla_rtsp_compressed_010`이 발행 ([RTSP 송출](#rtsp-송출과-원격-수신-0100--10)) |
+| `/carla/<role>/<sensor>/image/compressed` | `sensor_msgs/CompressedImage` (JPEG) | 원격 PC의 `carla_rtsp_stream_010`이 발행 ([RTSP 송출](#rtsp-송출과-원격-수신-0100--10)) |
 | `/carla/<role>/<sensor>` | `PointCloud2`, `Imu`, `NavSatFix` | 발행 (LiDAR, IMU, GNSS) |
 
 지원 센서 타입: `sensor.camera.rgb`, `sensor.camera.depth`,
@@ -681,7 +681,8 @@ ros2 launch kiapi_carla_bridge kiapi_carla_bridge.launch.xml vehicle:=ioniq5 ope
 
 | 카드 | 명령 | 옵션 |
 |---|---|---|
-| 브리지 | `kiapi_carla_bridge.launch.xml` (`tracking_camera:=false gui:=false`) | **1) mode** `publish`/`subscribe`/`none` → **2) publish:** vehicle+param+TF → **3) subscribe:** source(`autoware`/`teleop`)+ID. operation·스폰 포인트. subscribe면 NPC 0 강제. **표시만이면 아래 표시 카드** |
+| 브리지 | `kiapi_carla_bridge.launch.xml` (`tracking_camera:=false gui:=false`) | **1) mode** `publish`/`subscribe`/`none` → **2) publish:** vehicle+param+TF → **3) subscribe:** source(`autoware`/`teleop`)+ID. operation·스폰 포인트. subscribe면 NPC 0 강제. **param `wired_rtsp_broadcast`:** CARLA PC broadcast — `host:=127.0.0.1` 강제, MediaMTX(:8554) 없으면 `docker_run_compose.sh mediamtx` 기동, mux로 `vehicle_control_cmd` 구독. **표시만이면 아래 표시 카드** |
+| RTSP stream | `kiapi_carla_rtsp_stream.launch.xml` (`carla_rtsp_stream_010`) | **원격 PC:** vehicle+param(기본 `wireless_rtsp_stream`). 연결 패널 `host`=CARLA PC. 센서 구독·재발행, 로컬 cmd → mux 중계 |
 | 트래킹 카메라 | `kiapi_carla_tracking_camera.launch.xml` (브리지 카드의 params_file) | view, 시점 조정, 자유 카메라 |
 | 게스트 브리지 | `kiapi_carla_bridge.launch.xml operation_mode:=guest vehicle:=mkz network:=wifi` | |
 | teleop 표시 | `kiapi_carla_teleop_display.launch.xml` (브리지 카드의 params_file) | **표시만(센서 없음, 브리지 subscribe 불필요)**. display 토글·object_models, camera, **차량 추적**/**인프라 초점**, 시점·수동 카메라 |
@@ -766,10 +767,12 @@ PC로는 압축한 카메라와 나머지 센서만 보냅니다. 호스트 사�
 | 모드 | config | 실행 위치 | 동작 |
 |---|---|---|---|
 | RTSP 끔 | `wired` 등 | 아무 PC | 지금과 같음: CARLA 2001 → 브리지 → DDS |
-| 송출 | `ioniq5/wired_rtsp` | CARLA PC (`host`가 로컬 주소가 아니면 오류로 종료) | RGB 카메라 → H.264 RTSP(8554, 카메라마다 path `carla/<camera>`), LiDAR/IMU/GNSS/CameraInfo/TF/`/clock`/odometry → TCP sensor mux(8555) |
-| 수신 | `ioniq5/wireless_rtsp` | 원격 PC (`carla_rtsp_compressed_010`) | RTSP → `<camera>/image/compressed`(JPEG), mux → 원래 메시지 타입으로 로컬 DDS 발행, 로컬 `vehicle_control_cmd` → mux → 브리지 |
+| **broadcast** | `ioniq5/wired_rtsp_broadcast` | CARLA PC (`host`가 로컬 주소가 아니면 오류로 종료) | RGB 카메라 → H.264 RTSP(8554, 카메라마다 path `carla/<camera>`), LiDAR/IMU/GNSS/CameraInfo/TF/`/clock`/odometry → TCP sensor mux(8555); mux로 `vehicle_control_cmd` 구독 |
+| **stream** | `ioniq5/wireless_rtsp_stream` | 원격 PC (`carla_rtsp_stream_010`) | RTSP/mux 구독 → 로컬 DDS 센서(`CompressedImage` 등); 로컬 `vehicle_control_cmd` → mux → 브리지 |
 
-`docker_rtsp_bridge.sh` / `docker_rtsp_compressed.sh`는 브리지·수신 노드를 자동으로 띄우지 않습니다.
+스폰 포즈 GUI 실행 탭: CARLA PC에서는 브리지 카드 param을 `wired_rtsp_broadcast`로 두고 시작(MediaMTX·loopback host 자동). 원격 PC에서는 **RTSP stream** 카드(기본 `wireless_rtsp_stream`, host=CARLA PC)를 켭니다.
+
+`docker_rtsp_broadcast.sh` / `docker_rtsp_stream.sh`는 브리지·수신 노드를 자동으로 띄우지 않습니다.
 MediaMTX만 다루거나 실행 명령을 보여 주고, launch는 `docker_run_compose.sh`로 직접 합니다.
 GUI를 쓰려면 launch에 `gui:=true`를 넣습니다([스폰 포즈 GUI](#스폰-포즈-gui)). Docker GUI는
 `xhost +local:docker`가 필요합니다(`docker_run_compose.sh launch ... gui:=true`가 처리).
@@ -777,18 +780,18 @@ GUI를 쓰려면 launch에 `gui:=true`를 넣습니다([스폰 포즈 GUI](#스�
 ```bash
 # CARLA PC — Docker
 scripts/docker_run_compose.sh build
-scripts/docker_rtsp_bridge.sh                              # MediaMTX만
-scripts/docker_run_compose.sh launch network:=wired_rtsp gui:=true   # 브리지 + carla_gui
-scripts/docker_run_compose.sh launch network:=wired_rtsp             # 브리지만
+scripts/docker_rtsp_broadcast.sh                              # MediaMTX만
+scripts/docker_run_compose.sh launch network:=wired_rtsp_broadcast gui:=true   # 브리지 + carla_gui
+scripts/docker_run_compose.sh launch network:=wired_rtsp_broadcast             # 브리지만
 
 # CARLA PC — 로컬 colcon (source install/setup.bash)
-scripts/run_rtsp_bridge.sh                                 # MediaMTX + 브리지 + GUI (로컬)
-scripts/run_rtsp_bridge.sh --no-gui
+scripts/run_rtsp_broadcast.sh                                 # MediaMTX + 브리지 + GUI (로컬)
+scripts/run_rtsp_broadcast.sh --no-gui
 
 # 원격 PC (host는 CARLA PC 주소; GUI 없음)
 scripts/docker_run_compose.sh run ros2 launch kiapi_carla_bridge \
-  kiapi_carla_rtsp_compressed.launch.xml host:=192.168.13.45
-scripts/run_rtsp_compressed.sh host:=192.168.13.45         # 로컬 colcon
+  kiapi_carla_rtsp_stream.launch.xml host:=192.168.13.45
+scripts/run_rtsp_stream.sh host:=192.168.13.45         # 로컬 colcon
 ```
 
 - 대역폭: 카메라 7대 × 약 4 Mbit/s(`rtsp.bitrate_kbps`) + LiDAR 약 220 Mbit/s + 작은 토픽. Wi-Fi에서는
@@ -1008,7 +1011,7 @@ kiapi_carla_bridge/    CARLA 버전 / 역할(bridge, teleoperation, autoware, gu
       rtsp_publisher.py  rtsp.enable: 카메라 BGRA -> H.264 (x264enc) -> MediaMTX (GStreamer)
       h264_sei.py      H.264 SEI에 CARLA stamp 넣기/읽기 (carla import 없음)
       sensor_mux.py    TCP sensor mux: 서버(브리지), 클라이언트(원격), DDS/mux 겸용 publisher
-      rtsp_compressed_node.py  원격 PC: RTSP -> CompressedImage, mux -> DDS, 제어 역방향 (carla_rtsp_compressed_010)
+      rtsp_stream_node.py  원격 PC: RTSP -> CompressedImage, mux -> DDS, 제어 역방향 (carla_rtsp_stream_010)
     teleoperation/
       display_node.py    /server/display_out을 CARLA에 표시 (carla_teleop_display_010)
       display_config.py  표시 설정 파일(표시 항목, ID별 차량 모델, 인프라 카메라) 읽기와 검증
@@ -1031,7 +1034,7 @@ kiapi_carla_bridge/    CARLA 버전 / 역할(bridge, teleoperation, autoware, gu
   modes.py             config mode 묶음 읽기와 검증: operation, transform, publish, subscribe (두 버전 공용)
 config/
   010/               <vehicle>/{default,wifi,wired,...}.yaml (UE5 0.10.0/1.0; 기본 default=센서 없음),
-                     ioniq5/wired_rtsp.yaml (RTSP 송출), ioniq5/wireless_rtsp.yaml (원격 수신 노드)
+                     ioniq5/wired_rtsp_broadcast.yaml (CARLA PC broadcast), ioniq5/wireless_rtsp_stream.yaml (원격 stream)
   916/               wired_model3.yaml, wifi_model3.yaml (0.9.16)
   teleoperation/     teleop_display.yaml (표시 항목, object_models, ID별 차량 모델, 인프라 카메라)
   autoware/          autoware_display.yaml (Autoware 표시 항목, ego 모델, 분류별 blueprint와 색)
@@ -1041,13 +1044,13 @@ maps/              정밀도로지도 HD 맵 SHP (KIAPI 주행시험장, 대구,
                    *.shp, *.shx, *.dbf, *.prj, *.cpg만 설치
 launch/            kiapi_carla_bridge.launch.xml, kiapi_carla_teleop.launch.xml, kiapi_carla_tracking_camera.launch.xml,
                    kiapi_carla_teleop_display.launch.xml, kiapi_carla_autoware_display.launch.xml,
-                   kiapi_carla_rtsp_compressed.launch.xml
+                   kiapi_carla_rtsp_stream.launch.xml
 scripts/           install_carla_client.sh (carla Python 클라이언트 교체),
                    carla_gui.sh (ROS 없이 소스 트리에서 carla_gui 실행),
                    docker_* (Docker 이미지): docker_run_compose.sh,
-                   docker_rtsp_bridge.sh (MediaMTX만; 브리지는 launch로),
-                   docker_rtsp_compressed.sh (수신 명령 안내),
-                   run_* (로컬 colcon): run_rtsp_bridge.sh, run_rtsp_compressed.sh
+                   docker_rtsp_broadcast.sh (MediaMTX만; broadcast 브리지는 launch로),
+                   docker_rtsp_stream.sh (stream 명령 안내),
+                   run_* (로컬 colcon): run_rtsp_broadcast.sh, run_rtsp_stream.sh
 Dockerfile         이미지 kiapi/carla_bridge (ROS 2 Humble, carla 클라이언트, carla_msgs, carla_common,
                    display_info_msgs, autoware_perception_msgs, autoware_planning_msgs)
 docker/            compose.yaml (bridge, mediamtx), mediamtx.yml, entrypoint.sh, cyclonedds.xml,

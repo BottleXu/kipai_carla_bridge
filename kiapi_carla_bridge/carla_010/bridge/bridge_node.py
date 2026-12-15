@@ -163,7 +163,7 @@ class CarlaSimpleBridge(Node):
             return
         if not sensor_mux.is_local_host(self.host):
             raise ValueError("rtsp.enable / mux.enable need the bridge on the CARLA PC, but host '{}' is not "
-                             "local; run the bridge there (host: 127.0.0.1) and use carla_rtsp_compressed_010 "
+                             "local; run the bridge there (host: 127.0.0.1) and use carla_rtsp_stream_010 "
                              "on the remote PC".format(self.host))
         carla_ports = {self.port: 'port (CARLA RPC)', self.port + 1: 'port+1 (CARLA streaming)',
                        self.port + 2: 'port+2 (CARLA secondary)', self.tm_port: 'tm_port (Traffic Manager)'}

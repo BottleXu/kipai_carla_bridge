@@ -18,17 +18,19 @@ Changelog for package kiapi_carla_bridge
   * The bridge refuses to start with ``rtsp.enable`` / ``mux.enable`` unless ``host`` is local, and if
     ``rtsp.port`` / ``mux.port`` collide with ``port``, ``port+1``, ``port+2`` or ``tm_port``.
 
-* New ``carla_rtsp_compressed_010`` (``kiapi_carla_rtsp_compressed.launch.xml``) for the remote PC:
-  RTSP → ``/carla/<role>/<camera>/image/compressed`` (JPEG), mux → local DDS, local
+* New ``carla_rtsp_stream_010`` (``kiapi_carla_rtsp_stream.launch.xml``) for the remote PC
+  (**stream**): RTSP → ``/carla/<role>/<camera>/image/compressed`` (JPEG), mux → local DDS, local
   ``vehicle_control_cmd`` → bridge. No CARLA client or DDS between the hosts needed.
-* New configs ``config/010/ioniq5/wired_rtsp.yaml`` (bridge on the CARLA PC) and
-  ``wireless_rtsp.yaml`` (remote node).
+* Configs ``wired_rtsp_broadcast.yaml`` (**broadcast**, CARLA PC) and ``wireless_rtsp_stream.yaml``
+  (**stream**, remote). Scripts ``docker_rtsp_*`` / ``run_rtsp_*`` follow the same suffix.
+* Spawn pose GUI: bridge param ``wired_rtsp_broadcast`` forces ``host:=127.0.0.1`` and starts MediaMTX;
+  **RTSP stream** card launches ``kiapi_carla_rtsp_stream.launch.xml``.
 * ``/tf`` and ``/tf_static`` are published by plain publishers (same QoS as the tf2 broadcasters) so they
   can be routed to the mux.
 * Docker: GStreamer packages in the image, ``mediamtx`` service and ``docker/mediamtx.yml`` (RTSP 8554
   only). Image ``kiapi/carla_bridge:1.2.0``.
 * Docs: README "RTSP 송출과 원격 수신", ``docs/config.md`` transport parameters,
-  ``docs/network_check.md`` ``wired_rtsp`` bandwidth.
+  ``docs/network_check.md`` ``wired_rtsp_broadcast`` bandwidth.
 
 1.1.1 (2026-12-09)
 ------------------

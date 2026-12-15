@@ -7,11 +7,11 @@
 #
 # Usage:
 #   source ~/3rdparty/carla/carla_ws/install/setup.bash
-#   scripts/run_rtsp_compressed.sh                         # config host (192.168.13.45)
-#   scripts/run_rtsp_compressed.sh host:=192.168.13.45
-#   scripts/run_rtsp_compressed.sh vehicle:=ioniq5 network:=wireless_rtsp
-#   scripts/run_rtsp_compressed.sh jpeg_quality:=70
-#   scripts/run_rtsp_compressed.sh --help
+#   scripts/run_rtsp_stream.sh                         # config host (192.168.13.45)
+#   scripts/run_rtsp_stream.sh host:=192.168.13.45
+#   scripts/run_rtsp_stream.sh vehicle:=ioniq5 network:=wireless_rtsp_stream
+#   scripts/run_rtsp_stream.sh jpeg_quality:=70
+#   scripts/run_rtsp_stream.sh --help
 set -euo pipefail
 
 usage() {
@@ -35,5 +35,5 @@ if ! ros2 pkg prefix kiapi_carla_bridge >/dev/null 2>&1; then
     exit 1
 fi
 
-echo "launching carla_rtsp_compressed_010 (local) ..."
-exec ros2 launch kiapi_carla_bridge kiapi_carla_rtsp_compressed.launch.xml "$@"
+echo "launching carla_rtsp_stream_010 (local) ..."
+exec ros2 launch kiapi_carla_bridge kiapi_carla_rtsp_stream.launch.xml "$@"

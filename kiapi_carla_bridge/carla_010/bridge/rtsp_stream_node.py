@@ -1,5 +1,5 @@
 """
-Remote side of network:=wired_rtsp: republish a CARLA bridge on this PC's DDS without DDS between hosts.
+Remote side of network:=wired_rtsp_broadcast: republish a CARLA bridge on this PC's DDS without DDS between hosts.
 
   rtsp://<rtsp_host>:<rtsp_port>/<path_prefix>/<camera>  ->  /carla/<role>/<camera>/image/compressed (JPEG)
   TCP sensor mux <mux_host>:<mux_port>                    ->  LiDAR, IMU, GNSS, CameraInfo, /tf, /clock, ...
@@ -128,10 +128,10 @@ class CameraStream:
         self._decode_watch.stop()
 
 
-class RtspCompressedNode(Node):
+class RtspStreamNode(Node):
 
     def __init__(self):
-        super().__init__('carla_rtsp_compressed')
+        super().__init__('carla_rtsp_stream')
         self.rtsp_host = str(self.declare_parameter('rtsp_host', '127.0.0.1').value)
         self.rtsp_port = int(self.declare_parameter('rtsp_port', 8554).value)
         self.path_prefix = str(self.declare_parameter('path_prefix', 'carla').value)
@@ -202,7 +202,7 @@ class RtspCompressedNode(Node):
 
 def main(args=None):
     rclpy.init(args=args)
-    node = RtspCompressedNode()
+    node = RtspStreamNode()
     executor = MultiThreadedExecutor()
     executor.add_node(node)
     try:

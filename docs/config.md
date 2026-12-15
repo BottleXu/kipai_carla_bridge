@@ -22,8 +22,8 @@ config/
       default.yaml     기본 (센서 없음). host 192.168.13.45, KIAPI
       wifi.yaml        저대역폭 센서 (실차 ioniq5 장착)
       wired.yaml       고대역폭 센서 + Alpamayo2-Edge 6카메라
-      wired_rtsp.yaml  wired 센서 + RTSP/mux 송출 (CARLA PC에서만, host 127.0.0.1)
-      wireless_rtsp.yaml  원격 PC 수신 노드 carla_rtsp_compressed_010용 (브리지 config 아님)
+      wired_rtsp_broadcast.yaml  wired 센서 + RTSP/mux broadcast (CARLA PC, host 127.0.0.1)
+      wireless_rtsp_stream.yaml  원격 PC stream 노드 carla_rtsp_stream_010용 (브리지 config 아님)
     mkz/
       default.yaml     센서 없음
       wifi.yaml / wired.yaml / wifi_guest.yaml
@@ -37,7 +37,7 @@ config/
 
 - `vehicle`은 `config/010/<vehicle>/` 폴더 이름입니다 (`ioniq5`, `mkz`, `mustang`, …).
 - `network`(param): `default`(센서 없음, **010 기본**), `wifi`(저대역폭 센서), `wired`(고대역폭),
-  `wired_rtsp`(RTSP 송출, [카메라와 센서 전송](#카메라와-센서-전송-rtsp-mux)).
+  `wired_rtsp_broadcast`(RTSP broadcast, [카메라와 센서 전송](#카메라와-센서-전송-rtsp-mux)).
   게스트는 `operation_mode:=guest`일 때 `<network>_guest.yaml` (예: `mkz/wifi_guest.yaml`,
   `network:=wifi vehicle:=mkz`). 대역폭은 [네트워크 점검](network_check.md)으로 확인합니다.
 
@@ -298,8 +298,8 @@ mux 프레임은 `uint32 길이 | uint8 버전 | uint8 플래그(bit 0 latched) 
 sensor_msgs/msg/PointCloud2) | uint16 토픽 길이 | 토픽 | CDR 페이로드`입니다(big endian). 클라이언트가 느리면
 오래된 프레임부터 버리고 tick은 기다리지 않습니다.
 
-원격 PC의 수신 노드 `carla_rtsp_compressed_010`(`kiapi_carla_rtsp_compressed.launch.xml`,
-`config/010/<vehicle>/wireless_rtsp.yaml`) 파라미터:
+원격 PC의 **stream** 노드 `carla_rtsp_stream_010`(`kiapi_carla_rtsp_stream.launch.xml`,
+`config/010/<vehicle>/wireless_rtsp_stream.yaml`; GUI 실행 탭 **RTSP stream** 카드) 파라미터:
 
 | 파라미터 | 기본값 | 설명 |
 |---|---|---|

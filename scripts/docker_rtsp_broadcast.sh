@@ -1,18 +1,18 @@
 #!/usr/bin/env bash
-# CARLA PC: start/stop MediaMTX for network:=wired_rtsp (Docker). Does not launch the bridge.
-# host in wired_rtsp.yaml is 127.0.0.1, so CARLA must run on this machine.
+# CARLA PC: start/stop MediaMTX for network:=wired_rtsp_broadcast (Docker). Does not launch the bridge.
+# host in wired_rtsp_broadcast.yaml is 127.0.0.1, so CARLA must run on this machine.
 # See README.md "RTSP 송출과 원격 수신". Build once: scripts/docker_run_compose.sh build
 #
 # Naming: scripts/docker_* = Docker image; scripts/run_* = local colcon workspace.
 #
 # Usage:
-#   scripts/docker_rtsp_bridge.sh              # start MediaMTX (RTSP :8554)
-#   scripts/docker_rtsp_bridge.sh down         # stop MediaMTX
-#   scripts/docker_rtsp_bridge.sh --help
+#   scripts/docker_rtsp_broadcast.sh              # start MediaMTX (RTSP :8554)
+#   scripts/docker_rtsp_broadcast.sh down         # stop MediaMTX
+#   scripts/docker_rtsp_broadcast.sh --help
 #
 # Then launch the bridge yourself, e.g.:
-#   scripts/docker_run_compose.sh launch network:=wired_rtsp gui:=true
-#   scripts/docker_run_compose.sh launch network:=wired_rtsp
+#   scripts/docker_run_compose.sh launch network:=wired_rtsp_broadcast gui:=true
+#   scripts/docker_run_compose.sh launch network:=wired_rtsp_broadcast
 set -euo pipefail
 
 SCRIPT_DIR=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)
@@ -25,8 +25,8 @@ usage() {
 print_next() {
     echo
     echo "MediaMTX is ready. Launch the bridge separately, for example:"
-    echo "  $COMPOSE launch network:=wired_rtsp gui:=true    # + carla_gui"
-    echo "  $COMPOSE launch network:=wired_rtsp              # no GUI"
+    echo "  $COMPOSE launch network:=wired_rtsp_broadcast gui:=true    # + carla_gui"
+    echo "  $COMPOSE launch network:=wired_rtsp_broadcast              # no GUI"
 }
 
 if [ ! -x "$COMPOSE" ]; then

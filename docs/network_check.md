@@ -177,7 +177,7 @@ LiDAR는 모든 ray가 맞는다고 보고 계산하므로 상한입니다. 실�
 | `010/wired_mkz` | 800x600, 매 tick | 32채널, 320000 pts/s | 43.5 MB/sim-s | 약 350 Mbit/s |
 | `010/ioniq5/wired` | 1280x720 x 7, 10 Hz | 128채널, 4390000 pts/s | 328.3 MB/sim-s | 약 2630 Mbit/s |
 | `010/ioniq5/wired` (1080p) | 1920x1080 x 7, 10 Hz | 128채널, 4390000 pts/s | 650.9 MB/sim-s | 약 5210 Mbit/s |
-| `010/ioniq5/wired_rtsp` (원격 PC 링크) | 1280x720 x 7 H.264, 각 4 Mbit/s | 128채널, 4390000 pts/s (TCP mux) | 73.7 MB/sim-s (카메라 3.5) | 약 590 Mbit/s (LiDAR 실측 기준 약 250) |
+| `010/ioniq5/wired_rtsp_broadcast` (원격 PC 링크) | 1280x720 x 7 H.264, 각 4 Mbit/s | 128채널, 4390000 pts/s (TCP mux) | 73.7 MB/sim-s (카메라 3.5) | 약 590 Mbit/s (LiDAR 실측 기준 약 250) |
 | `916/wifi_model3` | 320x240, 10 Hz | 16채널, 112000 pts/s | 4.9 MB/sim-s | 약 39 Mbit/s |
 | `916/wired_model3` | 800x600, 매 tick | 32채널, 320000 pts/s | 43.5 MB/sim-s | 약 350 Mbit/s |
 
@@ -185,7 +185,7 @@ LiDAR가 상한값이라 실제 필요량은 표보다 작습니다. `wired_*`�
 `ioniq5/wired`는 카메라 7대만으로도 약 258 MB/sim-s(약 2060 Mbit/s; 1920x1080이면 카메라만 약 581 MB/sim-s, 약 4645 Mbit/s)로 기가비트 한계를 넘습니다. 무선(약 66 Mbit/s)에서는
 실시간의 약 2.5%(1080p 약 1.3%)로 돕니다.
 
-`wired_rtsp`는 브리지가 CARLA PC에서 돌아 2001의 원본 데이터(약 2630 Mbit/s)가 loopback에만 흐르고,
+`wired_rtsp_broadcast`는 브리지가 CARLA PC에서 돌아 2001의 원본 데이터(약 2630 Mbit/s)가 loopback에만 흐르고,
 원격 PC로는 H.264 카메라(7대 합계 약 28 Mbit/s, `rtsp.bitrate_kbps`)와 sensor mux(주로 LiDAR)만 나갑니다.
 LiDAR 행은 상한값이고 실제 점 수(스캔당 약 175000점 x 16 B x 10 Hz)로는 약 224 Mbit/s입니다. 무선에서는
 LiDAR가 병목이므로 `points_per_second`나 LiDAR `sensor_tick`을 줄입니다. 이 모드에서 `carla_net_check --stream`은

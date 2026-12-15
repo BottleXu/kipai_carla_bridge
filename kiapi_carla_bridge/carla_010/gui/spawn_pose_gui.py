@@ -37,7 +37,9 @@ import os
 import queue
 import shlex
 import signal
+import socket
 import struct
+import subprocess
 import sys
 import tempfile
 import threading
@@ -169,8 +171,13 @@ ACTIVE_STATES = (pr.STARTING, pr.RUNNING, pr.STOPPING)
 COMMANDS = (
     ('bridge', '브리지',
      '1) mode publish/subscribe · 2) publish: vehicle+TF · 3) subscribe: source(센서 ego). '
-     '표시만이면 teleop/Autoware 표시 카드',
+     '표시만이면 teleop/Autoware 표시 카드. param wired_rtsp_broadcast면 CARLA PC broadcast '
+     '(host loopback, MediaMTX, mux로 vehicle_control_cmd 구독)',
      pr.CommandSpec(r'carla_simple_bridge_node_010( |$)', r'__ns:=/guest', startup_sec=5.0)),
+    ('rtsp_stream', 'RTSP stream',
+     '원격 PC: RTSP/mux 구독 → 로컬 DDS 센서, vehicle_control_cmd를 mux로 broadcast 측에 중계 '
+     '(carla_rtsp_stream_010)',
+     pr.CommandSpec(r'carla_rtsp_stream_010( |$)', startup_sec=5.0)),
     ('tracking', '트래킹 카메라', '서버 화면(spectator)이 ego 차량을 따라감',
      pr.CommandSpec(r'carla_simple_tracking_camera_010( |$)', startup_sec=3.0)),
     ('guest', '게스트 브리지', '다른 브리지가 tick하는 서버에 guest_vehicle 추가 (mkz/wifi_guest)',
@@ -1838,6 +1845,16 @@ class SpawnPoseWindow(QMainWindow):
         self.run_options['operation'].setToolTip(BRIDGE_MODE_OPTIONS[3][2])
         self.run_options['operation'].currentTextChanged.connect(self._refresh_run)
         toggle(bridge, 'from_spawn', '스폰 포인트에서 시작', row=3)
+        stream = self.cards['rtsp_stream']
+        combo(stream, 'stream_vehicle', self.bridge_vehicles or ['ioniq5'], 'vehicle', row=0)
+        combo(stream, 'stream_param', list_stream_params(self.bridge_vehicles[0] if self.bridge_vehicles else 'ioniq5')
+              or ['wireless_rtsp_stream'], 'param', row=0)
+        self.run_options['stream_vehicle'].setToolTip('config/010/<vehicle>/ (원격 stream)')
+        self.run_options['stream_param'].setToolTip(
+            'config/010/<vehicle>/<param>.yaml (기본 wireless_rtsp_stream)')
+        self._prefer_combo(self.run_options['stream_vehicle'], 'ioniq5')
+        self._prefer_combo(self.run_options['stream_param'], 'wireless_rtsp_stream')
+        self.run_options['stream_vehicle'].currentTextChanged.connect(self._on_stream_vehicle_changed)
         self._build_tracking_options(self.cards['tracking'])
         toggle(self.cards['net_check'], 'stream', '스트림 테스트')
         toggle(self.cards['vehicle_info'], 'no_drive', '정적 값만 (주행 측정 없음)', True)
@@ -3025,7 +3042,9 @@ class SpawnPoseWindow(QMainWindow):
         launch = 'ros2 launch kiapi_carla_bridge '
         params = 'params_file:=' + q(self._selected_config_path())
         if cid == 'bridge':
-            parts = [launch + 'kiapi_carla_bridge.launch.xml', params, 'host:=' + q(host), 'port:=' + port]
+            bridge_host = '127.0.0.1' if self._is_rtsp_broadcast() else host
+            parts = [launch + 'kiapi_carla_bridge.launch.xml', params,
+                     'host:=' + q(bridge_host), 'port:=' + port]
             if role:
                 parts.append('role_name:=' + q(role))
             parts += ['tracking_camera:=false', 'gui:=false'] + self._mode_args()
@@ -3034,6 +3053,13 @@ class SpawnPoseWindow(QMainWindow):
                 parts += ['num_vehicles:=0', 'num_walkers:=0']
             if o['from_spawn'].isChecked() and self.pose_spawn_index is not None:
                 parts.append('spawn_point_index:={}'.format(self.pose_spawn_index))
+        elif cid == 'rtsp_stream':
+            stream_path = bridge_config_path(o['stream_vehicle'].currentText(),
+                                             o['stream_param'].currentText() or 'wireless_rtsp_stream')
+            if not os.path.isfile(stream_path):
+                return None, 'stream config가 없습니다: {}'.format(stream_path)
+            parts = [launch + 'kiapi_carla_rtsp_stream.launch.xml',
+                     'params_file:=' + q(stream_path), 'host:=' + q(host)]
         elif cid == 'tracking':
             parts = [launch + 'kiapi_carla_tracking_camera.launch.xml', params, 'host:=' + q(host), 'port:=' + port]
             if role:
@@ -3100,6 +3126,11 @@ class SpawnPoseWindow(QMainWindow):
                     return
                 if reply == QMessageBox.Yes:
                     self.run_options['operation'].setCurrentText('attach')
+            if cid == 'bridge' and self._is_rtsp_broadcast():
+                if not self._ensure_mediamtx():
+                    return
+                self.log('broadcast: RTSP/mux 송출, vehicle_control_cmd는 mux로 수신 '
+                         '(host:=127.0.0.1, MediaMTX :8554)')
             command, error = self._command(cid)
             if command is None:
                 self.log('{}: {}'.format(title, error), 'warn')
@@ -3162,10 +3193,70 @@ class SpawnPoseWindow(QMainWindow):
         self._load_view_defaults()
         self._load_mode_defaults()
 
+    def _on_stream_vehicle_changed(self, _vehicle):
+        """Refresh stream param list when the stream card vehicle folder changes."""
+        vehicle = self.run_options['stream_vehicle'].currentText()
+        box = self.run_options['stream_param']
+        previous = box.currentText()
+        params = list_stream_params(vehicle) if vehicle else ['wireless_rtsp_stream']
+        box.blockSignals(True)
+        box.clear()
+        box.addItems(params or ['wireless_rtsp_stream'])
+        if previous and box.findText(previous) >= 0:
+            box.setCurrentText(previous)
+        elif box.findText('wireless_rtsp_stream') >= 0:
+            box.setCurrentText('wireless_rtsp_stream')
+        box.blockSignals(False)
+
     def _selected_config_path(self):
         """Absolute path of config/010/<vehicle>/<param>.yaml chosen in the run tab."""
         return bridge_config_path(self.run_options['vehicle'].currentText(),
                                   self.run_options['param'].currentText())
+
+    def _is_rtsp_broadcast(self):
+        """True when the bridge card param is RTSP broadcast (CARLA PC)."""
+        param = self.run_options['param'].currentText()
+        if param == 'wired_rtsp_broadcast' or param.endswith('_broadcast'):
+            return True
+        try:
+            config = load_bridge_config(self._selected_config_path())
+        except Exception:  # pylint: disable=broad-except
+            return False
+        rtsp = config.get('rtsp')
+        return isinstance(rtsp, dict) and bool(rtsp.get('enable'))
+
+    def _ensure_mediamtx(self):
+        """Start MediaMTX if nothing listens on :8554. Returns False if start failed."""
+        try:
+            with socket.create_connection(('127.0.0.1', 8554), timeout=0.3):
+                return True
+        except OSError:
+            pass
+        script = os.path.join(package_scripts_dir(), 'docker_run_compose.sh')
+        if not os.path.isfile(script):
+            self.log('MediaMTX(:8554)가 없고 {}도 없습니다. '
+                     'scripts/docker_run_compose.sh mediamtx 를 먼저 실행하세요'.format(script), 'warn')
+            return False
+        self.log('MediaMTX(:8554) 기동: {} mediamtx'.format(script))
+        try:
+            completed = subprocess.run(  # pylint: disable=subprocess-run-check
+                [script, 'mediamtx'], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                text=True, timeout=120)
+        except (OSError, subprocess.TimeoutExpired) as e:
+            self.log('MediaMTX 기동 실패: {}'.format(e), 'warn')
+            return False
+        if completed.returncode != 0:
+            self.log('MediaMTX 기동 실패 (exit {}): {}'.format(
+                completed.returncode, (completed.stdout or '').strip()[-500:]), 'warn')
+            return False
+        for _ in range(20):
+            try:
+                with socket.create_connection(('127.0.0.1', 8554), timeout=0.3):
+                    return True
+            except OSError:
+                time.sleep(0.25)
+        self.log('MediaMTX를 시작했지만 :8554에 연결되지 않습니다. 브리지를 다시 시작해 보세요', 'warn')
+        return False
 
     def _read_view_defaults(self):
         """(view values, {'view', 'camera_view'}) of the config chosen in the run tab."""
@@ -3856,8 +3947,14 @@ def list_bridge_vehicles(version='010'):
     return sorted(names) or list(fallback)
 
 
+def package_scripts_dir():
+    """Package scripts/ next to config (source tree), for docker_run_compose.sh etc."""
+    config_root = package_config_root()
+    return os.path.normpath(os.path.join(config_root, '..', 'scripts'))
+
+
 def list_bridge_params(vehicle, version='010'):
-    """Param stems under config/<version>/<vehicle>/*.yaml; skips *calibration* and names with spaces."""
+    """Param stems under config/<version>/<vehicle>/*.yaml; skips calibration, stream receive configs."""
     directory = os.path.join(bridge_config_dir(version), vehicle)
     names = []
     try:
@@ -3870,8 +3967,30 @@ def list_bridge_params(vehicle, version='010'):
         stem = fname[:-5]
         if ' ' in stem or 'calibration' in stem:
             continue
+        # Stream configs are for carla_rtsp_stream_010, not the bridge launch.
+        if stem in ('wireless_rtsp_stream', 'wireless_rtsp') or stem.endswith('_stream'):
+            continue
         names.append(stem)
     return sorted(names)
+
+
+def list_stream_params(vehicle, version='010'):
+    """Receive/stream param stems (*_stream) under config/<version>/<vehicle>/."""
+    directory = os.path.join(bridge_config_dir(version), vehicle)
+    names = []
+    try:
+        filenames = os.listdir(directory)
+    except OSError:
+        return ['wireless_rtsp_stream']
+    for fname in filenames:
+        if not fname.endswith('.yaml'):
+            continue
+        stem = fname[:-5]
+        if ' ' in stem:
+            continue
+        if stem == 'wireless_rtsp_stream' or stem.endswith('_stream'):
+            names.append(stem)
+    return sorted(names) or ['wireless_rtsp_stream']
 
 
 def list_bridge_config_names(version='010'):

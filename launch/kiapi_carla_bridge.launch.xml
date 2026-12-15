@@ -5,7 +5,7 @@
   <!-- Must match the installed carla Python client (scripts/install_carla_client.sh). -->
   <arg name="version" default="010" description="CARLA version: 010 (UE5 0.10.0/1.0) | 916 (0.9.16)"/>
   <arg name="network" default="$(eval '&quot;default&quot; if &quot;$(var version)&quot; == &quot;010&quot; else &quot;wifi&quot;')"
-       description="Param file stem under the vehicle folder (010: default|wifi|wired|wired_rtsp (RTSP + sensor mux broadcast, CARLA PC only)|...) or network prefix (916: wifi|wired); the remote side of wired_rtsp is kiapi_carla_rtsp_compressed.launch.xml network:=wireless_rtsp"/>
+       description="Param file stem under the vehicle folder (010: default|wifi|wired|wired_rtsp_broadcast (RTSP + sensor mux broadcast, CARLA PC only)|...) or network prefix (916: wifi|wired); the remote side of wired_rtsp_broadcast is kiapi_carla_rtsp_stream.launch.xml network:=wireless_rtsp_stream"/>
   <arg name="vehicle" default="$(eval '&quot;model3&quot; if &quot;$(var version)&quot; == &quot;916&quot; else &quot;ioniq5&quot;')"
        description="Vehicle folder (010) or name (916): ioniq5|mkz|mustang|... (010), model3 (916)"/>
 

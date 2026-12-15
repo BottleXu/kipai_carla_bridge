@@ -17,7 +17,7 @@ set(KIAPI_CARLA_EXECUTABLES
   carla_net_check=kiapi_carla_bridge.carla_916.tool.net_check
   carla_simple_bridge_node_010=kiapi_carla_bridge.carla_010.bridge.bridge_node
   carla_simple_tracking_camera_010=kiapi_carla_bridge.carla_010.bridge.tracking_camera
-  carla_rtsp_compressed_010=kiapi_carla_bridge.carla_010.bridge.rtsp_compressed_node
+  carla_rtsp_stream_010=kiapi_carla_bridge.carla_010.bridge.rtsp_stream_node
   carla_gui=kiapi_carla_bridge.carla_010.gui.spawn_pose_gui
   carla_net_check_010=kiapi_carla_bridge.carla_010.tool.net_check
   carla_vehicle_info_010=kiapi_carla_bridge.carla_010.tool.vehicle_info

@@ -22,7 +22,7 @@ SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
 # python3-geopandas: spawn pose GUI shapefiles; fonts-nanum: Korean GUI text; iproute2/iputils-ping:
 # carla_net_check route and ping; autoware_*_msgs: Autoware display; GStreamer: rtsp.enable (x264enc,
-# rtspclientsink) and carla_rtsp_compressed_010 (rtspsrc, avdec_h264, jpegenc).
+# rtspclientsink) and carla_rtsp_stream_010 (rtspsrc, avdec_h264, jpegenc).
 RUN apt-get update && apt-get install -y --no-install-recommends \
       python3-pip \
       python3-numpy \

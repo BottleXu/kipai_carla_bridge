@@ -4,12 +4,12 @@
 #     about 4 Mbit/s each instead of 295 Mbit/s raw BGRA at 1280x720, 10 Hz)
 #   - LiDAR, IMU, GNSS, CameraInfo, /tf, /tf_static, /clock, odometry, vehicle_status on the TCP sensor mux
 #     (port 8555), and takes vehicle_control_cmd back on it.
-# CARLA streaming (port 2001) stays on loopback. The remote PC runs carla_rtsp_compressed_010 with
-# wireless_rtsp.yaml; no DDS between the hosts.
-# Docker: scripts/docker_rtsp_bridge.sh (MediaMTX) then
-#   scripts/docker_run_compose.sh launch network:=wired_rtsp gui:=true
-# Local colcon: scripts/run_rtsp_bridge.sh
-# Select with: ros2 launch kiapi_carla_bridge kiapi_carla_bridge.launch.xml vehicle:=ioniq5 network:=wired_rtsp
+# CARLA streaming (port 2001) stays on loopback. The remote PC runs carla_rtsp_stream_010 with
+# wireless_rtsp_stream.yaml; no DDS between the hosts.
+# Docker: scripts/docker_rtsp_broadcast.sh (MediaMTX) then
+#   scripts/docker_run_compose.sh launch network:=wired_rtsp_broadcast gui:=true
+# Local colcon: scripts/run_rtsp_broadcast.sh
+# Select with: ros2 launch kiapi_carla_bridge kiapi_carla_bridge.launch.xml vehicle:=ioniq5 network:=wired_rtsp_broadcast
 /**:
   ros__parameters:
     # CARLA server connection. rtsp.enable / mux.enable need CARLA on this PC (loopback or a local address).
@@ -133,7 +133,7 @@
       bitrate_kbps: 4000      # per camera
       key_int: 10             # frames between IDR frames (a receiver starts within key_int frames)
     mux:
-      enable: true            # non-camera topics -> TCP sensor mux for carla_rtsp_compressed_010
+      enable: true            # non-camera topics -> TCP sensor mux for carla_rtsp_stream_010
       bind: "0.0.0.0"
       port: 8555
       publish_local_dds: false  # also publish them on this PC's DDS

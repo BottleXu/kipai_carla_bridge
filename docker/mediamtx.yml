@@ -1,5 +1,5 @@
 # MediaMTX for rtsp.enable: the bridge publishes rtsp://127.0.0.1:8554/carla/<camera> (one path per camera)
-# and carla_rtsp_compressed_010 on the remote PC reads them. RTSP over TCP on 8554 only.
+# and carla_rtsp_stream_010 on the remote PC reads them. RTSP over TCP on 8554 only.
 logLevel: info
 api: no
 metrics: no

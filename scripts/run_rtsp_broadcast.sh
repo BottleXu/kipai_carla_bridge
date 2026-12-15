@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CARLA PC: MediaMTX + bridge with network:=wired_rtsp (local colcon workspace).
+# CARLA PC: MediaMTX + bridge with network:=wired_rtsp_broadcast (local colcon workspace).
 # host in that config is 127.0.0.1, so CARLA must run on this machine.
 # Requires: source install/setup.bash, GStreamer packages. MediaMTX still via Docker
 # (scripts/docker_run_compose.sh mediamtx) unless a mediamtx binary is on PATH.
@@ -9,10 +9,10 @@
 #
 # Usage:
 #   source ~/3rdparty/carla/carla_ws/install/setup.bash
-#   scripts/run_rtsp_bridge.sh                    # MediaMTX + bridge + carla_gui
-#   scripts/run_rtsp_bridge.sh --no-gui           # MediaMTX + bridge only
-#   scripts/run_rtsp_bridge.sh vehicle:=ioniq5    # extra launch args (after options)
-#   scripts/run_rtsp_bridge.sh --help
+#   scripts/run_rtsp_broadcast.sh                    # MediaMTX + bridge + carla_gui
+#   scripts/run_rtsp_broadcast.sh --no-gui           # MediaMTX + bridge only
+#   scripts/run_rtsp_broadcast.sh vehicle:=ioniq5    # extra launch args (after options)
+#   scripts/run_rtsp_broadcast.sh --help
 set -euo pipefail
 
 SCRIPT_DIR=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)
@@ -68,7 +68,7 @@ else
     exit 1
 fi
 
-args=(network:=wired_rtsp)
+args=(network:=wired_rtsp_broadcast)
 if [ "$GUI" = true ]; then
     args+=(gui:=true)
 fi
