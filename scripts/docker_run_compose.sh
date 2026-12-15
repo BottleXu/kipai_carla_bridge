@@ -15,12 +15,15 @@
 #   scripts/docker_run_compose.sh run ros2 topic list        # arbitrary command in the container
 #   scripts/docker_run_compose.sh mediamtx                   # RTSP server for network:=wired_rtsp (CARLA PC)
 #   scripts/docker_run_compose.sh mediamtx down              # stop MediaMTX
-#   scripts/docker_run_compose.sh rtsp                       # = docker_rtsp_bridge.sh --no-gui
-#   scripts/docker_run_compose.sh rtsp-gui                   # = docker_rtsp_bridge.sh
-#   scripts/docker_run_compose.sh rtsp-compressed host:=...  # = docker_rtsp_compressed.sh
+#   scripts/docker_run_compose.sh launch network:=wired_rtsp gui:=true   # RTSP bridge (+ GUI)
+#   scripts/docker_run_compose.sh launch network:=wired_rtsp             # RTSP bridge (no GUI)
+#   scripts/docker_run_compose.sh run ros2 launch kiapi_carla_bridge \
+#       kiapi_carla_rtsp_compressed.launch.xml host:=192.168.13.45       # remote receive
 #   CARLA_VERSION=0.9.16 scripts/docker_run_compose.sh build
 #   scripts/docker_run_compose.sh down                       # stop compose services (if any)
 #   scripts/docker_run_compose.sh --help
+#
+# MediaMTX only (no bridge launch): scripts/docker_rtsp_bridge.sh
 set -euo pipefail
 
 SCRIPT_DIR=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)
@@ -121,18 +124,6 @@ case "$cmd" in
                 exit 1
                 ;;
         esac
-        ;;
-    rtsp|rtsp-gui|rtsp_gui)
-        shift
-        gui_flag=()
-        if [ "$cmd" = rtsp ]; then
-            gui_flag=(--no-gui)
-        fi
-        exec "$SCRIPT_DIR/docker_rtsp_bridge.sh" "${gui_flag[@]}" "$@"
-        ;;
-    rtsp-compressed|rtsp_compressed)
-        shift
-        exec "$SCRIPT_DIR/docker_rtsp_compressed.sh" "$@"
         ;;
     launch)
         shift

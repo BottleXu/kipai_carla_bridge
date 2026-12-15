@@ -1,16 +1,17 @@
 #!/usr/bin/env bash
-# Remote PC: RTSP -> CompressedImage and TCP mux -> local DDS (Docker image).
+# Remote PC: print how to run carla_rtsp_compressed_010 in Docker. Does not launch it.
 # No CARLA client needed. Point host at the CARLA PC.
 # See README.md "RTSP 송출과 원격 수신". Build once: scripts/docker_run_compose.sh build
 #
 # Naming: scripts/docker_* = Docker image; scripts/run_* = local colcon workspace.
 #
 # Usage:
-#   scripts/docker_rtsp_compressed.sh                         # config host (192.168.13.45)
-#   scripts/docker_rtsp_compressed.sh host:=192.168.13.45
-#   scripts/docker_rtsp_compressed.sh vehicle:=ioniq5 network:=wireless_rtsp
-#   scripts/docker_rtsp_compressed.sh jpeg_quality:=70
+#   scripts/docker_rtsp_compressed.sh              # show the launch command
 #   scripts/docker_rtsp_compressed.sh --help
+#
+# Then run the receive node yourself, e.g.:
+#   scripts/docker_run_compose.sh run ros2 launch kiapi_carla_bridge \
+#       kiapi_carla_rtsp_compressed.launch.xml host:=192.168.13.45
 set -euo pipefail
 
 SCRIPT_DIR=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)
@@ -32,5 +33,8 @@ if [ ! -x "$COMPOSE" ]; then
     exit 1
 fi
 
-echo "launching carla_rtsp_compressed_010 (Docker) ..."
-exec "$COMPOSE" run ros2 launch kiapi_carla_bridge kiapi_carla_rtsp_compressed.launch.xml "$@"
+echo "This script does not launch the receive node. Run it yourself, for example:"
+echo "  $COMPOSE run ros2 launch kiapi_carla_bridge kiapi_carla_rtsp_compressed.launch.xml host:=192.168.13.45"
+if [ $# -gt 0 ]; then
+    echo "  $COMPOSE run ros2 launch kiapi_carla_bridge kiapi_carla_rtsp_compressed.launch.xml $*"
+fi

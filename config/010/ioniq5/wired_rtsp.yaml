@@ -6,7 +6,9 @@
 #     (port 8555), and takes vehicle_control_cmd back on it.
 # CARLA streaming (port 2001) stays on loopback. The remote PC runs carla_rtsp_compressed_010 with
 # wireless_rtsp.yaml; no DDS between the hosts.
-# Docker: scripts/docker_rtsp_bridge.sh | local colcon: scripts/run_rtsp_bridge.sh
+# Docker: scripts/docker_rtsp_bridge.sh (MediaMTX) then
+#   scripts/docker_run_compose.sh launch network:=wired_rtsp gui:=true
+# Local colcon: scripts/run_rtsp_bridge.sh
 # Select with: ros2 launch kiapi_carla_bridge kiapi_carla_bridge.launch.xml vehicle:=ioniq5 network:=wired_rtsp
 /**:
   ros__parameters:
