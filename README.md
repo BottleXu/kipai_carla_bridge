@@ -148,6 +148,8 @@ docker compose -f docker/compose.yaml run --rm bridge \
 docker compose -f docker/compose.yaml run --rm bridge ros2 run kiapi_carla_bridge carla_net_check_010
 docker compose -f docker/compose.yaml run --rm bridge bash  # ROS 환경이 source된 셸
 docker compose -f docker/compose.yaml up -d mediamtx        # RTSP 서버 (network:=wired_rtsp, CARLA PC)
+scripts/run_compose.sh mediamtx                             # 위와 같음
+scripts/run_compose.sh mediamtx down                        # MediaMTX 중지
 ```
 
 - 네트워크와 IPC는 호스트와 공유합니다(`network_mode: host`, `ipc: host`). CARLA 포트와 ROS 2 토픽을
@@ -760,7 +762,7 @@ PC로는 압축한 카메라와 나머지 센서만 보냅니다. 호스트 사�
 
 ```bash
 # CARLA PC: RTSP 서버(MediaMTX)와 브리지
-docker compose -f docker/compose.yaml up -d mediamtx       # 또는 mediamtx docker/mediamtx.yml (바이너리)
+scripts/run_compose.sh mediamtx                            # 또는: docker compose -f docker/compose.yaml up -d mediamtx
 ros2 launch kiapi_carla_bridge kiapi_carla_bridge.launch.xml network:=wired_rtsp
 
 # 원격 PC: CompressedImage + 센서 재발행 (host는 CARLA PC 주소, 기본은 config의 192.168.13.45)
@@ -1019,7 +1021,8 @@ launch/            kiapi_carla_bridge.launch.xml, kiapi_carla_teleop.launch.xml,
                    kiapi_carla_teleop_display.launch.xml, kiapi_carla_autoware_display.launch.xml,
                    kiapi_carla_rtsp_compressed.launch.xml
 scripts/           install_carla_client.sh (carla Python 클라이언트 교체),
-                   carla_gui.sh (ROS 없이 소스 트리에서 carla_gui 실행)
+                   carla_gui.sh (ROS 없이 소스 트리에서 carla_gui 실행),
+                   run_compose.sh (docker compose 래퍼: bridge, mediamtx, gui, …)
 Dockerfile         이미지 kiapi/carla_bridge (ROS 2 Humble, carla 클라이언트, carla_msgs, carla_common,
                    display_info_msgs, autoware_perception_msgs, autoware_planning_msgs)
 docker/            compose.yaml (bridge, mediamtx), mediamtx.yml, entrypoint.sh, cyclonedds.xml,

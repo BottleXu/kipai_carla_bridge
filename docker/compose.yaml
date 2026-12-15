@@ -4,6 +4,7 @@
 #     kiapi_carla_bridge.launch.xml gui:=true                                        # GUI: xhost +local:docker
 # docker compose -f docker/compose.yaml run --rm bridge bash
 # docker compose -f docker/compose.yaml up -d mediamtx                             # RTSP server for network:=wired_rtsp
+# scripts/run_compose.sh mediamtx                                                  # same via scripts/run_compose.sh
 services:
   # RTSP server (8554) on the CARLA PC for rtsp.enable; the bridge publishes one path per camera.
   mediamtx:

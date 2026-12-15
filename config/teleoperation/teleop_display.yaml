@@ -21,21 +21,11 @@ vehicle_models:
       blueprint: vehicle.kiapi.ioniq5
 object_models:
   unknown: null
-  truck: vehicle.carlacola.actors
+  truck: vehicle.kiapi.ioniq5
   bus: vehicle.fuso.mitsubishi
   pedestrian: walker.pedestrian.0031
-  bicycle: vehicle.bh.crossbike
-  car:
-  - vehicle.dodge.charger
-  - vehicle.lincoln.mkz
-  - vehicle.mini.cooper
-  - vehicle.dodgecop.charger
-  - vehicle.diamondback.century
-  - vehicle.kia.niro
-  - vehicle.tesla.model3
-  - vehicle.ue4.chevrolet.impala
-  - vehicle.ue4.mercedes.ccc
-  - vehicle.ue4.ford.mustang
+  bicycle: null
+  car: null
 infra_cameras:
   default:
     height: null
