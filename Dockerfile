@@ -23,6 +23,7 @@ SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 # python3-geopandas: spawn pose GUI shapefiles; fonts-nanum: Korean GUI text; iproute2/iputils-ping:
 # carla_net_check route and ping; autoware_*_msgs: Autoware display; GStreamer: rtsp.enable (x264enc,
 # rtspclientsink) and carla_rtsp_stream_010 (rtspsrc, avdec_h264, jpegenc).
+# point-cloud-transport*: mux.lidar_transport zstd/draco (PointCloudCodec) for wired_rtsp_broadcast.
 RUN apt-get update && apt-get install -y --no-install-recommends \
       python3-pip \
       python3-numpy \
@@ -38,6 +39,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       ros-${ROS_DISTRO}-rmw-cyclonedds-cpp \
       ros-${ROS_DISTRO}-autoware-perception-msgs \
       ros-${ROS_DISTRO}-autoware-planning-msgs \
+      ros-${ROS_DISTRO}-point-cloud-transport-py \
+      ros-${ROS_DISTRO}-zstd-point-cloud-transport \
+      ros-${ROS_DISTRO}-draco-point-cloud-transport \
       ros-${ROS_DISTRO}-rviz2 \
       python3-gi \
       gir1.2-gstreamer-1.0 \

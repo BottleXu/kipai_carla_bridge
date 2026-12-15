@@ -22,7 +22,7 @@ config/
       default.yaml     기본 (센서 없음). host 192.168.13.45, KIAPI
       wifi.yaml        저대역폭 센서 (실차 ioniq5 장착)
       wired.yaml       고대역폭 센서 + Alpamayo2-Edge 6카메라
-      wired_rtsp_broadcast.yaml  wired 센서 + RTSP/mux broadcast (CARLA PC, host 127.0.0.1)
+      wired_rtsp_broadcast.yaml  wired 센서 + RTSP/mux broadcast (CARLA PC; mux small+lidar 포트)
       wireless_rtsp_stream.yaml  원격 PC stream 노드 carla_rtsp_stream_010용 (브리지 config 아님)
     mkz/
       default.yaml     센서 없음
@@ -267,14 +267,31 @@ for i, p in enumerate(c.get_world().get_map().get_spawn_points()): print(i, p.lo
 
 ### 카메라와 센서 전송 (RTSP, mux)
 
-0.10.0 / 1.0 브리지만 지원합니다. 기본값은 모두 꺼져 있어 지금과 같이 DDS로만 발행합니다. 켜면 브리지가
-CARLA PC에서만 시작합니다(`host`가 loopback이나 이 PC의 주소가 아니면 `ValueError`). 사용법은
-[README publish(rtsp)](../README.md#3b-publish-rtsp)를 보세요.
+0.10.0 / 1.0 브리지만 지원합니다. 기본값은 모두 꺼져 있어 DDS로만 발행합니다. 켜면 브리지가 CARLA PC에서만
+시작합니다(`host`가 loopback이나 이 PC의 주소가 아니면 `ValueError`). 사용법은
+[README publish(rtsp)](../README.md#3b-publish-rtsp), 대역폭은 [네트워크 점검](network_check.md)을 보세요.
+
+호스트 사이에는 DDS를 쓰지 않습니다. 역할별 경로:
+
+| 경로 | 포트(기본) | 내용 |
+|---|---|---|
+| RTSP (MediaMTX) | `8554` | RGB → H.264 |
+| mux **small** | `8555` | `/clock`, `/tf`, `/tf_static`, IMU, GNSS, CameraInfo, odometry, vehicle_status; **control uplink** |
+| mux **lidar** | `8556` | LiDAR만 (`PointCloud2` 또는 압축된 `CompressedPointCloud2`) |
+
+small과 lidar를 나누는 이유: 큰 PointCloud2 `sendall`이 `/clock`·IMU를 막지 않게 하기 위함입니다. stream 클라이언트는
+**양쪽 포트에 모두** 연결돼야 브리지가 LiDAR를 보내기 시작합니다(`has_clients`).
 
 ```yaml
     publish_image: false
     rtsp: {enable: true, url_host: "127.0.0.1", port: 8554, path_prefix: "carla", bitrate_kbps: 4000, key_int: 10}
-    mux: {enable: true, bind: "0.0.0.0", port: 8555, lidar_port: 8556, lidar_transport: zstd, publish_local_dds: false}
+    mux:
+      enable: true
+      bind: "0.0.0.0"
+      port: 8555
+      lidar_port: 8556
+      lidar_transport: zstd   # raw | zstd | draco
+      publish_local_dds: false
 ```
 
 | 파라미터 | 기본값 | 설명 |
@@ -286,32 +303,60 @@ CARLA PC에서만 시작합니다(`host`가 loopback이나 이 PC의 주소가 �
 | `rtsp.path_prefix` | `carla` | RTSP path 접두어 |
 | `rtsp.bitrate_kbps` | `4000` | 카메라당 H.264 비트레이트 (kbit/s) |
 | `rtsp.key_int` | `10` | IDR 프레임 간격(프레임). 수신 쪽은 연결 후 최대 이만큼 기다림 |
-| `mux.enable` | `false` | 카메라 이미지 외 토픽을 TCP sensor mux로 송출하고 `vehicle_control_cmd`를 받음 (small+lidar 두 포트) |
+| `mux.enable` | `false` | 카메라 외 토픽을 TCP sensor mux(small+lidar)로 송출하고 `vehicle_control_cmd`를 small로 받음 |
 | `mux.bind` | `0.0.0.0` | mux를 listen할 주소 |
-| `mux.port` | `8555` | **small** 포트: `/clock`, `/tf`, IMU, GNSS, CameraInfo, odometry, vehicle_status + control uplink |
-| `mux.lidar_port` | `8556` | **lidar** 포트: `PointCloud2` 또는 `CompressedPointCloud2` |
-| `mux.lidar_transport` | `zstd` | `raw` \| `zstd` \| `draco` (`point_cloud_transport`). 수신 측은 `format`으로 자동 decode |
+| `mux.port` | `8555` | **small** 포트 (위 표) |
+| `mux.lidar_port` | `8556` | **lidar** 포트 (위 표) |
+| `mux.lidar_transport` | `zstd` | LiDAR 압축. **브리지(송신)에서만** 고름. 아래 표 |
 | `mux.publish_local_dds` | `false` | mux 토픽을 이 PC의 DDS에도 발행 |
 
-`rtsp.port`, `mux.port`, `mux.lidar_port`는 `port`, `port + 1`, `port + 2`, `tm_port`, 서로와 달라야 합니다. RTSP 카메라의
-fps는 `sensor_tick`(0이면 `fixed_delta_seconds`)에서 정합니다. `zstd`/`draco`는
-`ros-$ROS_DISTRO-point-cloud-transport-py`와 `ros-$ROS_DISTRO-point-cloud-transport-plugins`가 필요합니다.
+#### `mux.lidar_transport`
 
-mux 프레임은 `uint32 길이 | uint8 버전 | uint8 플래그(bit 0 latched) | uint16 타입 길이 | 타입(예:
-sensor_msgs/msg/PointCloud2) | uint16 토픽 길이 | 토픽 | CDR 페이로드`입니다(big endian). 클라이언트가 느리면
-오래된 프레임부터 버리고 tick은 기다리지 않습니다.
+ROS 2 [`point_cloud_transport`](https://github.com/ros-perception/point_cloud_transport)의 `PointCloudCodec`을 씁니다.
+선택은 **broadcast config**(`wired_rtsp_broadcast.yaml`의 `mux.lidar_transport`) 또는 launch/`ros2 param` override입니다.
 
-원격 PC의 **stream** 노드 `carla_rtsp_stream_010`(`kiapi_carla_rtsp_stream.launch.xml`,
-`config/010/<vehicle>/wireless_rtsp_stream.yaml`; GUI 실행 탭 **RTSP stream** 카드) 파라미터:
+| 값 | 와이어 타입 | 설명 |
+|---|---|---|
+| `raw` | `sensor_msgs/msg/PointCloud2` | 압축 없음 |
+| `zstd` | `point_cloud_interfaces/msg/CompressedPointCloud2` (`format: zstd`) | 무손실 (기본) |
+| `draco` | 같음 (`format: draco`) | 손실, 보통 더 작음 |
+
+`zstd` / `draco` 의존성:
+
+```bash
+sudo apt install ros-$ROS_DISTRO-point-cloud-transport-py \
+  ros-$ROS_DISTRO-zstd-point-cloud-transport \
+  ros-$ROS_DISTRO-draco-point-cloud-transport
+# 또는: ros-$ROS_DISTRO-point-cloud-transport-plugins
+```
+
+플러그인이 없는데 `zstd`/`draco`를 고르면 브리지 기동 시 오류로 끝납니다. `raw`만 쓸 때는 위 패키지가 없어도 됩니다.
+
+`rtsp.port`, `mux.port`, `mux.lidar_port`는 `port`, `port + 1`, `port + 2`, `tm_port`, **서로**와 달라야 합니다.
+RTSP 카메라 fps는 `sensor_tick`(0이면 `fixed_delta_seconds`)에서 정합니다.
+
+mux 프레임은 `uint32 길이 | uint8 버전 | uint8 플래그(bit 0 latched) | uint16 타입 길이 | 타입 |
+uint16 토픽 길이 | 토픽 | CDR 페이로드`입니다(big endian). 클라이언트가 느리면 토픽마다 최신 프레임만 남기고
+tick은 기다리지 않습니다. small 채널에서는 작은 프레임이 큰 프레임보다 먼저 나갑니다.
+
+#### 원격 stream (`carla_rtsp_stream_010`)
+
+`kiapi_carla_rtsp_stream.launch.xml` + `config/010/<vehicle>/wireless_rtsp_stream.yaml`
+(GUI 실행 탭 **RTSP stream** 카드). **코덱은 다시 고르지 않습니다.** lidar 포트로 온
+`CompressedPointCloud2`는 `format`으로 decode한 뒤 로컬 DDS에 원래 LiDAR 토픽의 `PointCloud2`로 발행합니다
+(Autoware 호환). control은 small 포트로만 올라갑니다.
 
 | 파라미터 | 기본값 | 설명 |
 |---|---|---|
 | `rtsp_host`, `rtsp_port`, `path_prefix` | `127.0.0.1`, `8554`, `carla` | CARLA PC의 RTSP 서버 (launch `host:=`가 `rtsp_host`, `mux_host`를 함께 바꿈) |
-| `mux_enable`, `mux_host`, `mux_port`, `mux_lidar_port` | `true`, `127.0.0.1`, `8555`, `8556` | 브리지의 sensor mux (small + lidar) |
+| `mux_enable` | `true` | sensor mux 구독 |
+| `mux_host` | `127.0.0.1` | 브리지가 있는 CARLA PC |
+| `mux_port` | `8555` | small 포트 (`mux.port`와 같아야 함) |
+| `mux_lidar_port` | `8556` | lidar 포트 (`mux.lidar_port`와 같아야 함) |
 | `role_name` | `ego_vehicle` | 브리지와 같아야 함. 토픽 `/carla/<role>/<camera>/image/compressed`, frame_id `<role>/<camera>/optical` |
 | `cameras` | `["rgb_front"]` | 받을 RTSP 카메라 이름 (브리지 config의 RGB 카메라 이름) |
 | `jpeg_quality` | `80` | `CompressedImage` JPEG 품질 |
-| `control_topic` | `/carla/<role>/vehicle_control_cmd` | 이 PC에서 구독해 mux로 브리지에 보낼 제어 토픽. `""`이면 끔 |
+| `control_topic` | `/carla/<role>/vehicle_control_cmd` | 이 PC에서 구독해 **small** mux로 브리지에 보낼 제어 토픽. `""`이면 끔 |
 
 ## 센서
 
@@ -347,7 +392,7 @@ sensor_msgs/msg/PointCloud2) | uint16 토픽 길이 | 토픽 | CDR 페이로드`
 | `sensor.camera.rgb` | `/carla/<role>/<이름>/image`, `/camera_info` | `Image` (bgra8), `CameraInfo` |
 | `sensor.camera.depth` | 같음 | `Image` (32FC1, m), `CameraInfo` |
 | `sensor.camera.semantic_segmentation` | 같음 | `Image` (bgra8), `CameraInfo` |
-| `sensor.lidar.ray_cast` | `/carla/<role>/<이름>` | `PointCloud2` |
+| `sensor.lidar.ray_cast` | `/carla/<role>/<이름>` | `PointCloud2` (mux 시 `mux.lidar_transport`로 압축 가능; 원격 DDS는 항상 `PointCloud2`) |
 | `sensor.other.imu` | `/carla/<role>/<이름>` | `Imu` |
 | `sensor.other.gnss` | `/carla/<role>/<이름>` | `NavSatFix` |
 
