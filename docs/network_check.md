@@ -177,7 +177,7 @@ LiDAR는 모든 ray가 맞는다고 보고 계산하므로 상한입니다. 실�
 | `010/wired_mkz` | 800x600, 매 tick | 32채널, 320000 pts/s | 43.5 MB/sim-s | 약 350 Mbit/s |
 | `010/ioniq5/wired` | 1280x720 x 7, 10 Hz | 128채널, 4390000 pts/s | 328.3 MB/sim-s | 약 2630 Mbit/s |
 | `010/ioniq5/wired` (1080p) | 1920x1080 x 7, 10 Hz | 128채널, 4390000 pts/s | 650.9 MB/sim-s | 약 5210 Mbit/s |
-| `010/ioniq5/wired_rtsp_broadcast` (원격 PC 링크) | 1280x720 x 7 H.264, 각 4 Mbit/s | 128채널, 4390000 pts/s (TCP mux) | 73.7 MB/sim-s (카메라 3.5) | 약 590 Mbit/s (LiDAR 실측 기준 약 250) |
+| `010/ioniq5/wired_rtsp_broadcast` (원격 PC 링크) | 1280x720 x 7 H.264, 각 4 Mbit/s | 128채널, 4390000 pts/s (TCP mux lidar 포트; `mux.lidar_transport` raw/zstd/draco) | 73.7 MB/sim-s (카메라 3.5; LiDAR raw 상한) | 약 590 Mbit/s (LiDAR 실측 raw ~250; zstd/draco면 훨씬 적음) |
 | `916/wifi_model3` | 320x240, 10 Hz | 16채널, 112000 pts/s | 4.9 MB/sim-s | 약 39 Mbit/s |
 | `916/wired_model3` | 800x600, 매 tick | 32채널, 320000 pts/s | 43.5 MB/sim-s | 약 350 Mbit/s |
 
@@ -186,12 +186,13 @@ LiDAR가 상한값이라 실제 필요량은 표보다 작습니다. `wired_*`�
 실시간의 약 2.5%(1080p 약 1.3%)로 돕니다.
 
 `wired_rtsp_broadcast`는 브리지가 CARLA PC에서 돌아 2001의 원본 데이터(약 2630 Mbit/s)가 loopback에만 흐르고,
-원격 PC로는 H.264 카메라(7대 합계 약 28 Mbit/s, `rtsp.bitrate_kbps`)와 sensor mux(주로 LiDAR)만 나갑니다.
-LiDAR 행은 상한값이고 실제 점 수(스캔당 약 175000점 x 16 B x 10 Hz)로는 약 224 Mbit/s입니다. 링크가 그보다
-느리면 stream 쪽 `ros2 topic hz .../lidar`가 10 Hz가 아니라 수 Hz(예: ~50 Mbit/s면 약 2 Hz)로 떨어집니다.
-mux는 토픽마다 최신 프레임만 남기므로 GNSS/IMU는 LiDAR 적체에 덜 묶입니다. 무선에서는 LiDAR가 병목이므로
-`points_per_second`나 LiDAR `sensor_tick`을 줄입니다. 이 모드에서 `carla_net_check --stream`은
-CARLA PC에서 실행해야 의미가 있습니다([README publish(rtsp)](../README.md#3b-publish-rtsp)).
+원격 PC로는 H.264 카메라(7대 합계 약 28 Mbit/s, `rtsp.bitrate_kbps`)와 sensor mux만 나갑니다.
+mux는 **small(`mux.port`)** 과 **lidar(`mux.lidar_port`)** 두 TCP로 나뉘어 IMU/`/clock`이 LiDAR `sendall`에
+막히지 않습니다. LiDAR는 `mux.lidar_transport`(`raw`/`zstd`/`draco`, ROS 2 `point_cloud_transport`)로
+압축할 수 있습니다. LiDAR 행은 raw 상한이고 실제 점 수(스캔당 약 175000점 x 16 B x 10 Hz)로는 약
+224 Mbit/s입니다. 링크가 그보다 느리면 stream 쪽 `ros2 topic hz .../lidar`가 10 Hz가 아니라 수 Hz로
+떨어집니다. 무선에서는 LiDAR가 병목이므로 압축을 쓰거나 `points_per_second`/`sensor_tick`을 줄입니다.
+이 모드에서 `carla_net_check --stream`은 CARLA PC에서 실행해야 의미가 있습니다([README publish(rtsp)](../README.md#3b-publish-rtsp)).
 
 처리량이 부족할 때 줄일 항목(효과가 큰 순서):
 

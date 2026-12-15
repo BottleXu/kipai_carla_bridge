@@ -2,8 +2,9 @@
 # the bridge runs on the CARLA PC and sends
 #   - the 7 RGB cameras as H.264 RTSP to MediaMTX on this PC (rtsp://<this PC>:8554/carla/<camera>,
 #     about 4 Mbit/s each instead of 295 Mbit/s raw BGRA at 1280x720, 10 Hz)
-#   - LiDAR, IMU, GNSS, CameraInfo, /tf, /tf_static, /clock, odometry, vehicle_status on the TCP sensor mux
-#     (port 8555), and takes vehicle_control_cmd back on it.
+#   - IMU, GNSS, CameraInfo, /tf, /tf_static, /clock, odometry, vehicle_status on the TCP sensor mux
+#     small port (8555); LiDAR on mux.lidar_port (8556), optionally compressed (mux.lidar_transport);
+#     vehicle_control_cmd uplink on the small port.
 # CARLA streaming (port 2001) stays on loopback. The remote PC runs carla_rtsp_stream_010 with
 # wireless_rtsp_stream.yaml; no DDS between the hosts.
 # Docker: scripts/docker_rtsp_broadcast.sh (MediaMTX) then
@@ -135,7 +136,9 @@
     mux:
       enable: true            # non-camera topics -> TCP sensor mux for carla_rtsp_stream_010
       bind: "0.0.0.0"
-      port: 8555
+      port: 8555              # small: clock/tf/imu/gnss/odom/status/CameraInfo + control uplink
+      lidar_port: 8556        # PointCloud2 (or CompressedPointCloud2)
+      lidar_transport: zstd   # raw | zstd | draco (point_cloud_transport)
       publish_local_dds: false  # also publish them on this PC's DDS
 
     # NPC traffic (0 disables)

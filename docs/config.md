@@ -274,7 +274,7 @@ CARLA PC에서만 시작합니다(`host`가 loopback이나 이 PC의 주소가 �
 ```yaml
     publish_image: false
     rtsp: {enable: true, url_host: "127.0.0.1", port: 8554, path_prefix: "carla", bitrate_kbps: 4000, key_int: 10}
-    mux: {enable: true, bind: "0.0.0.0", port: 8555, publish_local_dds: false}
+    mux: {enable: true, bind: "0.0.0.0", port: 8555, lidar_port: 8556, lidar_transport: zstd, publish_local_dds: false}
 ```
 
 | 파라미터 | 기본값 | 설명 |
@@ -286,13 +286,16 @@ CARLA PC에서만 시작합니다(`host`가 loopback이나 이 PC의 주소가 �
 | `rtsp.path_prefix` | `carla` | RTSP path 접두어 |
 | `rtsp.bitrate_kbps` | `4000` | 카메라당 H.264 비트레이트 (kbit/s) |
 | `rtsp.key_int` | `10` | IDR 프레임 간격(프레임). 수신 쪽은 연결 후 최대 이만큼 기다림 |
-| `mux.enable` | `false` | 카메라 이미지 외 토픽(LiDAR, IMU, GNSS, CameraInfo, `/tf`, `/tf_static`, `/clock`, odometry, vehicle_status)을 TCP sensor mux로 송출하고 `vehicle_control_cmd`를 받음 |
+| `mux.enable` | `false` | 카메라 이미지 외 토픽을 TCP sensor mux로 송출하고 `vehicle_control_cmd`를 받음 (small+lidar 두 포트) |
 | `mux.bind` | `0.0.0.0` | mux를 listen할 주소 |
-| `mux.port` | `8555` | mux 포트 |
+| `mux.port` | `8555` | **small** 포트: `/clock`, `/tf`, IMU, GNSS, CameraInfo, odometry, vehicle_status + control uplink |
+| `mux.lidar_port` | `8556` | **lidar** 포트: `PointCloud2` 또는 `CompressedPointCloud2` |
+| `mux.lidar_transport` | `zstd` | `raw` \| `zstd` \| `draco` (`point_cloud_transport`). 수신 측은 `format`으로 자동 decode |
 | `mux.publish_local_dds` | `false` | mux 토픽을 이 PC의 DDS에도 발행 |
 
-`rtsp.port`와 `mux.port`는 `port`, `port + 1`, `port + 2`, `tm_port`, 서로와 달라야 합니다. RTSP 카메라의
-fps는 `sensor_tick`(0이면 `fixed_delta_seconds`)에서 정합니다.
+`rtsp.port`, `mux.port`, `mux.lidar_port`는 `port`, `port + 1`, `port + 2`, `tm_port`, 서로와 달라야 합니다. RTSP 카메라의
+fps는 `sensor_tick`(0이면 `fixed_delta_seconds`)에서 정합니다. `zstd`/`draco`는
+`ros-$ROS_DISTRO-point-cloud-transport-py`와 `ros-$ROS_DISTRO-point-cloud-transport-plugins`가 필요합니다.
 
 mux 프레임은 `uint32 길이 | uint8 버전 | uint8 플래그(bit 0 latched) | uint16 타입 길이 | 타입(예:
 sensor_msgs/msg/PointCloud2) | uint16 토픽 길이 | 토픽 | CDR 페이로드`입니다(big endian). 클라이언트가 느리면
@@ -304,7 +307,7 @@ sensor_msgs/msg/PointCloud2) | uint16 토픽 길이 | 토픽 | CDR 페이로드`
 | 파라미터 | 기본값 | 설명 |
 |---|---|---|
 | `rtsp_host`, `rtsp_port`, `path_prefix` | `127.0.0.1`, `8554`, `carla` | CARLA PC의 RTSP 서버 (launch `host:=`가 `rtsp_host`, `mux_host`를 함께 바꿈) |
-| `mux_enable`, `mux_host`, `mux_port` | `true`, `127.0.0.1`, `8555` | 브리지의 sensor mux |
+| `mux_enable`, `mux_host`, `mux_port`, `mux_lidar_port` | `true`, `127.0.0.1`, `8555`, `8556` | 브리지의 sensor mux (small + lidar) |
 | `role_name` | `ego_vehicle` | 브리지와 같아야 함. 토픽 `/carla/<role>/<camera>/image/compressed`, frame_id `<role>/<camera>/optical` |
 | `cameras` | `["rgb_front"]` | 받을 RTSP 카메라 이름 (브리지 config의 RGB 카메라 이름) |
 | `jpeg_quality` | `80` | `CompressedImage` JPEG 품질 |

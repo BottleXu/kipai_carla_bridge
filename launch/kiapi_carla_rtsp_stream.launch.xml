@@ -1,6 +1,6 @@
 <launch>
-  <!-- Remote PC of network:=wired_rtsp_broadcast: RTSP cameras -> sensor_msgs/CompressedImage and the bridge's TCP
-       sensor mux -> LiDAR/IMU/GNSS/TF/clock on this PC's DDS; vehicle_control_cmd goes back over the mux. -->
+  <!-- Remote PC of network:=wired_rtsp_broadcast: RTSP cameras -> sensor_msgs/CompressedImage; TCP mux
+       small+lidar -> IMU/GNSS/TF/clock/LiDAR on this PC's DDS; vehicle_control_cmd goes back over small mux. -->
   <!-- Reads share/kiapi_carla_bridge/config/010/<vehicle>/<network>.yaml. -->
   <arg name="network" default="wireless_rtsp_stream" description="Param file stem: wireless_rtsp_stream | ..."/>
   <arg name="vehicle" default="ioniq5" description="Bridge config vehicle folder: ioniq5 | ..."/>

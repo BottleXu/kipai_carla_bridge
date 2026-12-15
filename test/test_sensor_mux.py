@@ -171,3 +171,113 @@ def test_priority_queue_sends_small_before_lidar():
     finally:
         sock.close()
         server.stop()
+
+
+def test_dual_mux_routes_lidar_and_small_separately():
+    small_port = _free_port()
+    lidar_port = _free_port()
+    server = sensor_mux.DualMuxServer('127.0.0.1', small_port, lidar_port, _Log())
+    controls = []
+    server.subscribe('/carla/ego_vehicle/vehicle_control_cmd', CarlaEgoVehicleControl, controls.append)
+    server.start()
+
+    small_frames = []
+    lidar_frames = []
+    lock = threading.Lock()
+
+    def on_small(*frame):
+        with lock:
+            small_frames.append(frame)
+
+    def on_lidar(*frame):
+        with lock:
+            lidar_frames.append(frame)
+
+    # Connect each channel with its own client so we can assert routing without DualMuxClient merging.
+    small_client = sensor_mux.MuxClient('127.0.0.1', small_port, _Log(), on_small, retry_seconds=0.1)
+    lidar_client = sensor_mux.MuxClient('127.0.0.1', lidar_port, _Log(), on_lidar, retry_seconds=0.1)
+    small_client.start()
+    lidar_client.start()
+    try:
+        assert _wait(server.has_clients)
+        server.send(sensor_mux.type_name(Imu), '/carla/ego_vehicle/imu', serialize_message(Imu()))
+        server.send(sensor_mux.POINTCLOUD2_TYPE, '/carla/ego_vehicle/lidar', b'\x00' * 32)
+        assert _wait(lambda: len(small_frames) >= 1 and len(lidar_frames) >= 1)
+        assert small_frames[0][1] == '/carla/ego_vehicle/imu'
+        assert lidar_frames[0][0] == sensor_mux.POINTCLOUD2_TYPE
+        # Second lidar type after the first was delivered (same topic coalesces in the send queue).
+        server.send(sensor_mux.COMPRESSED_POINTCLOUD2_TYPE, '/carla/ego_vehicle/lidar', b'\x01' * 16)
+        assert _wait(lambda: len(lidar_frames) >= 2)
+        assert lidar_frames[1][0] == sensor_mux.COMPRESSED_POINTCLOUD2_TYPE
+        assert all(f[1] != '/carla/ego_vehicle/lidar' for f in small_frames)
+        assert all(f[1] == '/carla/ego_vehicle/lidar' for f in lidar_frames)
+
+        cmd = CarlaEgoVehicleControl(throttle=0.3)
+        assert small_client.send(sensor_mux.type_name(CarlaEgoVehicleControl),
+                                 '/carla/ego_vehicle/vehicle_control_cmd', serialize_message(cmd))
+        assert _wait(lambda: controls)
+        assert controls[0].throttle == pytest.approx(0.3)
+    finally:
+        small_client.stop()
+        lidar_client.stop()
+        server.stop()
+
+
+def test_dual_mux_client_uplink_uses_small_port():
+    small_port = _free_port()
+    lidar_port = _free_port()
+    server = sensor_mux.DualMuxServer('127.0.0.1', small_port, lidar_port, _Log())
+    controls = []
+    server.subscribe('/cmd', CarlaEgoVehicleControl, controls.append)
+    server.start()
+    frames = []
+    client = sensor_mux.DualMuxClient('127.0.0.1', small_port, lidar_port, _Log(),
+                                      lambda *f: frames.append(f), retry_seconds=0.1)
+    client.start()
+    try:
+        assert _wait(server.has_clients)
+        assert client.send(sensor_mux.type_name(CarlaEgoVehicleControl), '/cmd',
+                           serialize_message(CarlaEgoVehicleControl(steer=0.5)))
+        assert _wait(lambda: controls)
+        assert controls[0].steer == pytest.approx(0.5)
+    finally:
+        client.stop()
+        server.stop()
+
+
+def test_point_cloud_codec_round_trip():
+    from kiapi_carla_bridge.carla_010.bridge import point_cloud_codec
+    if not point_cloud_codec.available():
+        pytest.skip('point_cloud_transport_py / plugins not available')
+
+    import array
+    import struct
+
+    from sensor_msgs.msg import PointCloud2, PointField
+
+    msg = PointCloud2()
+    msg.height = 1
+    msg.width = 2
+    msg.fields = [
+        PointField(name='x', offset=0, datatype=PointField.FLOAT32, count=1),
+        PointField(name='y', offset=4, datatype=PointField.FLOAT32, count=1),
+        PointField(name='z', offset=8, datatype=PointField.FLOAT32, count=1),
+        PointField(name='intensity', offset=12, datatype=PointField.FLOAT32, count=1),
+    ]
+    msg.is_bigendian = False
+    msg.point_step = 16
+    msg.row_step = 32
+    msg.is_dense = True
+    msg.data = array.array('B', struct.pack('<ffffffff', 1.0, 2.0, 3.0, 0.5, 4.0, 5.0, 6.0, 0.25))
+
+    for transport in ('zstd', 'draco'):
+        type_str, payload = point_cloud_codec.encode(transport, msg)
+        assert type_str == sensor_mux.COMPRESSED_POINTCLOUD2_TYPE
+        assert len(payload) > 0
+        out_type, out_payload = point_cloud_codec.decode_mux_payload(type_str, payload)
+        assert out_type == sensor_mux.POINTCLOUD2_TYPE
+        decoded = deserialize_message(out_payload, PointCloud2)
+        assert decoded.width == 2
+        assert len(decoded.data) == 32
+        if transport == 'zstd':
+            assert bytes(decoded.data) == bytes(msg.data)

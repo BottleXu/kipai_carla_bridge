@@ -95,9 +95,15 @@ class CarlaSimpleBridge(Node):
         self.mux_enable = to_bool(self._param('mux.enable', False))
         self.mux_bind = str(self._param('mux.bind', '0.0.0.0'))
         self.mux_port = int(self._param('mux.port', 8555))
+        self.mux_lidar_port = int(self._param('mux.lidar_port', 8556))
+        self.mux_lidar_transport = str(self._param('mux.lidar_transport', 'zstd') or 'zstd')
         self.mux_publish_local_dds = to_bool(self._param('mux.publish_local_dds', False))
-        self.mux = sensor_mux.MuxServer(self.mux_bind, self.mux_port, self.get_logger()) \
-            if self.mux_enable else None
+        self.mux = None
+        if self.mux_enable:
+            from kiapi_carla_bridge.carla_010.bridge import point_cloud_codec
+            self.mux_lidar_transport = point_cloud_codec.require_transport(self.mux_lidar_transport)
+            self.mux = sensor_mux.DualMuxServer(
+                self.mux_bind, self.mux_port, self.mux_lidar_port, self.get_logger())
 
         self.topic_prefix = '/carla/' + self.role_name
 
@@ -141,8 +147,10 @@ class CarlaSimpleBridge(Node):
 
     def create_bridge_publisher(self, msg_type, topic, qos=10, latched=False):
         """Publisher to the mux clients (mux.enable) and to local DDS (no mux or mux.publish_local_dds)."""
-        return sensor_mux.RoutedPublisher(self, msg_type, topic, qos, latched, mux=self.mux,
-                                          local_dds=self.mux is None or self.mux_publish_local_dds)
+        return sensor_mux.RoutedPublisher(
+            self, msg_type, topic, qos, latched, mux=self.mux,
+            local_dds=self.mux is None or self.mux_publish_local_dds,
+            lidar_transport=self.mux_lidar_transport if self.mux_enable else 'raw')
 
     def create_rtsp_stream(self, name, width, height, sensor_tick):
         """RtspPublisher for camera `name` (rtsp.enable), or None."""
@@ -172,11 +180,14 @@ class CarlaSimpleBridge(Node):
             used.append(('rtsp.port', self.rtsp_port))
         if self.mux_enable:
             used.append(('mux.port', self.mux_port))
+            used.append(('mux.lidar_port', self.mux_lidar_port))
         for name, value in used:
             if value in carla_ports:
                 raise ValueError('{} {} collides with {}'.format(name, value, carla_ports[value]))
-        if len(used) == 2 and used[0][1] == used[1][1]:
-            raise ValueError('rtsp.port and mux.port are both {}'.format(self.rtsp_port))
+        ports = [value for _, value in used]
+        if len(ports) != len(set(ports)):
+            raise ValueError('rtsp.port / mux.port / mux.lidar_port must be distinct (got {})'.format(
+                ', '.join('{}={}'.format(n, v) for n, v in used)))
         if self.rtsp_enable:
             from kiapi_carla_bridge.carla_010.bridge.rtsp_publisher import SEND_ELEMENTS, missing_elements
             missing = missing_elements(SEND_ELEMENTS)
@@ -184,6 +195,9 @@ class CarlaSimpleBridge(Node):
                 raise RuntimeError('rtsp.enable: GStreamer elements missing: {} (install gstreamer1.0-plugins-'
                                    'base/good/bad/ugly, gstreamer1.0-rtsp, python3-gi)'.format(', '.join(missing)))
         if self.mux is not None:
+            self.get_logger().info(
+                'sensor mux small=:{} lidar=:{} transport={}'.format(
+                    self.mux_port, self.mux_lidar_port, self.mux_lidar_transport))
             self.mux.start()
 
     def _map_projector_info_path(self):

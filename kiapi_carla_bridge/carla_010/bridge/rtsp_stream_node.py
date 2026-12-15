@@ -2,8 +2,9 @@
 Remote side of network:=wired_rtsp_broadcast: republish a CARLA bridge on this PC's DDS without DDS between hosts.
 
   rtsp://<rtsp_host>:<rtsp_port>/<path_prefix>/<camera>  ->  /carla/<role>/<camera>/image/compressed (JPEG)
-  TCP sensor mux <mux_host>:<mux_port>                    ->  LiDAR, IMU, GNSS, CameraInfo, /tf, /clock, ...
-  control_topic (local DDS)                               ->  mux -> bridge vehicle_control_cmd
+  TCP sensor mux <mux_host>:<mux_port> (small)            ->  IMU, GNSS, CameraInfo, /tf, /clock, ...
+  TCP sensor mux <mux_host>:<mux_lidar_port> (lidar)      ->  PointCloud2 (raw or CompressedPointCloud2 decoded)
+  control_topic (local DDS)                               ->  small mux -> bridge vehicle_control_cmd
 
 The CompressedImage stamp is the CARLA simulation stamp from the H.264 SEI (h264_sei), so it matches the
 LiDAR and TF of the same frame. No carla import: runs on a PC without the CARLA client.
@@ -138,6 +139,7 @@ class RtspStreamNode(Node):
         self.mux_enable = to_bool(self.declare_parameter('mux_enable', True).value)
         self.mux_host = str(self.declare_parameter('mux_host', '127.0.0.1').value)
         self.mux_port = int(self.declare_parameter('mux_port', 8555).value)
+        self.mux_lidar_port = int(self.declare_parameter('mux_lidar_port', 8556).value)
         self.role_name = str(self.declare_parameter('role_name', 'ego_vehicle').value)
         self.cameras = [str(c) for c in self.declare_parameter('cameras', ['rgb_front']).value]
         self.jpeg_quality = int(self.declare_parameter('jpeg_quality', 80).value)
@@ -163,11 +165,17 @@ class RtspStreamNode(Node):
             self.streams.append(CameraStream(self, name, url, topic, frame_id, self.jpeg_quality))
             log.info('camera {}: {} -> {}'.format(name, url, topic))
         if self.mux_enable:
-            self.mux = sensor_mux.MuxClient(self.mux_host, self.mux_port, log, self._on_mux_frame)
+            if self.mux_port == self.mux_lidar_port:
+                raise ValueError('mux_port and mux_lidar_port are both {}'.format(self.mux_port))
+            self.mux = sensor_mux.DualMuxClient(
+                self.mux_host, self.mux_port, self.mux_lidar_port, log, self._on_mux_frame)
             self.mux.start()
+            log.info('sensor mux {}:{} (small) + {}:{} (lidar)'.format(
+                self.mux_host, self.mux_port, self.mux_host, self.mux_lidar_port))
             if self.control_topic:
                 self.create_subscription(CarlaEgoVehicleControl, self.control_topic, self._on_control, 10)
-                log.info('{} -> sensor mux {}:{}'.format(self.control_topic, self.mux_host, self.mux_port))
+                log.info('{} -> sensor mux {}:{} (small)'.format(
+                    self.control_topic, self.mux_host, self.mux_port))
 
     def _publisher(self, type_str, topic, latched):
         with self._pubs_lock:
@@ -182,8 +190,11 @@ class RtspStreamNode(Node):
 
     def _on_mux_frame(self, type_str, topic, latched, payload):
         try:
+            if sensor_mux.is_lidar_type(type_str) and type_str != sensor_mux.POINTCLOUD2_TYPE:
+                from kiapi_carla_bridge.carla_010.bridge import point_cloud_codec
+                type_str, payload = point_cloud_codec.decode_mux_payload(type_str, payload)
             self._publisher(type_str, topic, latched).publish(payload)
-        except (AttributeError, ModuleNotFoundError, ValueError) as e:
+        except (AttributeError, ModuleNotFoundError, RuntimeError, ValueError) as e:
             self.get_logger().warn('sensor mux: {} on {}: {}'.format(type_str, topic, e),
                                    throttle_duration_sec=10.0)
 

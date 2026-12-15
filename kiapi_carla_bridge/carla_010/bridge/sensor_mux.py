@@ -1,5 +1,5 @@
 """
-TCP sensor mux: ROS messages of the bridge to a remote PC over one TCP port, without DDS between hosts.
+TCP sensor mux: ROS messages of the bridge to a remote PC over TCP, without DDS between hosts.
 
 Frame (big endian), in both directions:
   uint32 length of the rest | uint8 version | uint8 flags (bit 0: latched)
@@ -7,12 +7,12 @@ Frame (big endian), in both directions:
   uint16 topic length | topic
   payload: the message serialized as ROS 2 CDR (rclpy.serialization)
 
-The bridge listens (MuxServer) and the remote node connects (MuxClient). Latched frames (/tf_static) are
-kept and sent first to every new client. Downlink queues keep only the latest frame per non-latched
-topic (so a slow link drops stale LiDAR instead of stalling GNSS/IMU), and still drop from the head
-when over max_queue_bytes. Small topics (/clock, /tf, odometry, …) use a high-priority queue so a
-multi‑MB PointCloud2 cannot block Autoware’s rate monitors on Wi‑Fi. The tick never waits on the
-network. No carla import: used by the remote node too.
+DualMuxServer / DualMuxClient use two ports: small (clock/tf/imu/gnss/odom/control) and lidar
+(PointCloud2 or CompressedPointCloud2). Cameras stay on RTSP. Latched frames (/tf_static) are kept
+and sent first to every new small-channel client. Downlink queues keep only the latest frame per
+non-latched topic, and still drop from the head when over max_queue_bytes. On a single channel,
+small frames use a high-priority queue. The tick never waits on the network. No carla import: used
+by the remote node too.
 """
 
 import collections
@@ -33,8 +33,17 @@ _MAX_FRAME = 256 * 1024 * 1024
 # Frames at or under this size go to the high-priority send queue (clock/tf/odom/status/imu/gnss).
 _PRIORITY_MAX_BYTES = 64 * 1024
 
+POINTCLOUD2_TYPE = 'sensor_msgs/msg/PointCloud2'
+COMPRESSED_POINTCLOUD2_TYPE = 'point_cloud_interfaces/msg/CompressedPointCloud2'
+
 LATCHED_QOS = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL,
                          reliability=ReliabilityPolicy.RELIABLE)
+
+
+def is_lidar_type(type_str):
+    """True for PointCloud2 and CompressedPointCloud2 mux frames (lidar TCP channel)."""
+    return type_str in (POINTCLOUD2_TYPE, COMPRESSED_POINTCLOUD2_TYPE) or type_str.endswith(
+        '/PointCloud2') or type_str.endswith('/CompressedPointCloud2')
 
 
 def is_local_host(host):
@@ -220,11 +229,12 @@ class _ClientLink:
 
 class MuxServer:
 
-    def __init__(self, bind, port, logger, max_queue_bytes=64 * 1024 * 1024):
+    def __init__(self, bind, port, logger, max_queue_bytes=64 * 1024 * 1024, name=''):
         self.bind = bind
         self.port = int(port)
         self.logger = logger
         self.max_queue_bytes = max_queue_bytes
+        self.name = name or 'mux'
         self._lock = threading.Lock()
         self._clients = []
         self._latched = {}
@@ -238,7 +248,7 @@ class MuxServer:
         self._sock.bind((self.bind, self.port))
         self._sock.listen(8)
         threading.Thread(target=self._accept_loop, daemon=True).start()
-        self.logger.info('sensor mux listening on {}:{}'.format(self.bind, self.port))
+        self.logger.info('sensor mux[{}] listening on {}:{}'.format(self.name, self.bind, self.port))
 
     def _accept_loop(self):
         while not self._stop.is_set():
@@ -253,14 +263,14 @@ class MuxServer:
                 latched = list(self._latched.items())
             for topic, frame in latched:
                 link.enqueue(topic, frame, latched=True)
-            self.logger.info('sensor mux: client {}:{} connected'.format(*address))
+            self.logger.info('sensor mux[{}]: client {}:{} connected'.format(self.name, *address))
 
     def remove(self, link):
         with self._lock:
             if link not in self._clients:
                 return
             self._clients.remove(link)
-        self.logger.info('sensor mux: client {}:{} disconnected'.format(*link.address))
+        self.logger.info('sensor mux[{}]: client {}:{} disconnected'.format(self.name, *link.address))
 
     def has_clients(self):
         with self._lock:
@@ -308,19 +318,29 @@ class MuxServer:
 class RoutedPublisher:
     """Publisher to local DDS (if local_dds) and to the mux clients (if a mux is given)."""
 
-    def __init__(self, node, msg_type, topic, qos=10, latched=False, mux=None, local_dds=True):
+    def __init__(self, node, msg_type, topic, qos=10, latched=False, mux=None, local_dds=True,
+                 lidar_transport='raw'):
         self.topic = topic
         self.latched = latched
         self.mux = mux
+        self.lidar_transport = str(lidar_transport or 'raw')
+        self._msg_type = msg_type
         self._type_str = type_name(msg_type)
+        self._is_pointcloud = msg_type.__name__ == 'PointCloud2'
         self._pub = node.create_publisher(msg_type, topic, LATCHED_QOS if latched else qos) \
             if local_dds else None
 
     def publish(self, msg):
         if self._pub is not None:
             self._pub.publish(msg)
-        if self.mux is not None and (self.latched or self.mux.has_clients()):
-            self.mux.send(self._type_str, self.topic, serialize_message(msg), self.latched)
+        if self.mux is None or not (self.latched or self.mux.has_clients()):
+            return
+        if self._is_pointcloud and self.lidar_transport != 'raw':
+            from kiapi_carla_bridge.carla_010.bridge import point_cloud_codec
+            mux_type, payload = point_cloud_codec.encode(self.lidar_transport, msg)
+            self.mux.send(mux_type, self.topic, payload, self.latched)
+            return
+        self.mux.send(self._type_str, self.topic, serialize_message(msg), self.latched)
 
 
 class MuxClient:
@@ -434,3 +454,52 @@ class MuxClient:
             self._thread.join(2.0)
         if self._pub_thread.is_alive():
             self._pub_thread.join(2.0)
+
+
+class DualMuxServer:
+    """Two MuxServers: small (everything except LiDAR) and lidar (PointCloud2 / compressed)."""
+
+    def __init__(self, bind, small_port, lidar_port, logger, max_queue_bytes=64 * 1024 * 1024):
+        self.small = MuxServer(bind, small_port, logger, max_queue_bytes=max_queue_bytes, name='small')
+        self.lidar = MuxServer(bind, lidar_port, logger, max_queue_bytes=max_queue_bytes, name='lidar')
+
+    def start(self):
+        self.small.start()
+        self.lidar.start()
+
+    def stop(self):
+        self.small.stop()
+        self.lidar.stop()
+
+    def has_clients(self):
+        return self.small.has_clients() and self.lidar.has_clients()
+
+    def send(self, type_str, topic, payload, latched=False):
+        target = self.lidar if is_lidar_type(type_str) else self.small
+        target.send(type_str, topic, payload, latched=latched)
+
+    def subscribe(self, topic, msg_type, callback):
+        """Uplink handlers live on the small channel only (e.g. vehicle_control_cmd)."""
+        self.small.subscribe(topic, msg_type, callback)
+
+
+class DualMuxClient:
+    """Connects to DualMuxServer small+lidar ports; uplink send() uses the small channel."""
+
+    def __init__(self, host, small_port, lidar_port, logger, on_frame, retry_seconds=2.0,
+                 max_pending=64):
+        self.small = MuxClient(host, small_port, logger, on_frame, retry_seconds=retry_seconds,
+                               max_pending=max_pending)
+        self.lidar = MuxClient(host, lidar_port, logger, on_frame, retry_seconds=retry_seconds,
+                               max_pending=max_pending)
+
+    def start(self):
+        self.small.start()
+        self.lidar.start()
+
+    def stop(self):
+        self.small.stop()
+        self.lidar.stop()
+
+    def send(self, type_str, topic, payload):
+        return self.small.send(type_str, topic, payload)

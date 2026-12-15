@@ -45,7 +45,8 @@ flowchart LR
 1. ROS 2 Humble과 빌드 도구를 설치합니다.
 
    ```bash
-   sudo apt install ros-humble-desktop python3-colcon-common-extensions python3-rosdep
+   sudo apt install ros-humble-desktop python3-colcon-common-extensions python3-rosdep \
+     ros-humble-point-cloud-transport-py ros-humble-point-cloud-transport-plugins
    ```
 
 2. 워크스페이스에 `ros-bridge`와 이 패키지를 둡니다. `build/`, `install/`은 절대 경로 symlink가
@@ -135,7 +136,7 @@ scripts/docker_run_compose.sh build
 | 모드 | 방향 | 포트 / 경로 | 핵심 |
 |---|---|---|---|
 | **a. publish(bridge)** | CARLA → ROS, cmd → CARLA | RPC **2000**, 센서 **2001** | `transform_mode:=publish`(기본). 맵/ego/센서 스폰, 브리지 tick |
-| **b. publish(rtsp)** | CARLA PC broadcast → 원격 stream | 2001은 loopback; 원격 **8554**(RTSP)·**8555**(mux) | `wired_rtsp_broadcast` + `kiapi_carla_rtsp_stream` |
+| **b. publish(rtsp)** | CARLA PC broadcast → 원격 stream | 2001은 loopback; 원격 **8554**(RTSP)·**8555**/ **8556**(mux small/lidar) | `wired_rtsp_broadcast` + `kiapi_carla_rtsp_stream` |
 | **c. subscribe(teleoperation)** | `/server/display_out` → ego pose | 2000 | `transform_mode:=subscribe subscribe_source:=teleop` |
 | **d. subscribe(autoware)** | `/localization/kinematic_state` → ego | 2000 | `transform_mode:=subscribe subscribe_source:=autoware` |
 
@@ -162,11 +163,13 @@ RTSP 모드는 브리지를 CARLA와 같은 PC에서 돌려 **2001을 loopback**
 
 | 역할 | config | 실행 위치 | 동작 |
 |---|---|---|---|
-| **broadcast** | `ioniq5/wired_rtsp_broadcast` | CARLA PC (`host`가 로컬이 아니면 오류) | RGB → H.264 RTSP(**8554**, `carla/<camera>`), LiDAR/IMU/GNSS/CameraInfo/TF/`/clock`/odometry → TCP mux(**8555**); mux로 `vehicle_control_cmd` 구독 |
-| **stream** | `ioniq5/wireless_rtsp_stream` | 원격 PC (`carla_rtsp_stream_010`) | RTSP/mux 구독 → 로컬 DDS; 로컬 `vehicle_control_cmd` → mux → 브리지 |
+| **broadcast** | `ioniq5/wired_rtsp_broadcast` | CARLA PC (`host`가 로컬이 아니면 오류) | RGB → H.264 RTSP(**8554**); small mux(**8555**: IMU/GNSS/TF/`/clock`/… + control); lidar mux(**8556**, `mux.lidar_transport` raw/zstd/draco) |
+| **stream** | `ioniq5/wireless_rtsp_stream` | 원격 PC (`carla_rtsp_stream_010`) | RTSP/mux 구독 → 로컬 DDS(CompressedPointCloud2는 PointCloud2로 decode); control → small mux |
 
-원격에는 8554/8555만 열고 2001은 막아도 됩니다. 파라미터는
-[config — RTSP/mux](docs/config.md#카메라와-센서-전송-rtsp-mux), 대역폭은
+원격에는 8554/8555/8556만 열고 2001은 막아도 됩니다. LiDAR 압축은
+`sudo apt install ros-humble-point-cloud-transport-py ros-humble-zstd-point-cloud-transport ros-humble-draco-point-cloud-transport`
+(또는 `ros-humble-point-cloud-transport-plugins`).
+파라미터는 [config — RTSP/mux](docs/config.md#카메라와-센서-전송-rtsp-mux), 대역폭은
 [네트워크 점검](docs/network_check.md)을 보세요.
 
 ### 3.c. subscribe (teleoperation)
