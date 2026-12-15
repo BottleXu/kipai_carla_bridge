@@ -1,24 +1,30 @@
 #!/usr/bin/env bash
-# Run kiapi_carla_bridge with docker compose (docker/compose.yaml).
+# Run kiapi_carla_bridge with the Docker image (docker/compose.yaml).
 # Host network/IPC; GUI needs host X (xhost). See README.md "Docker".
 #
+# Naming: scripts/docker_* = Docker image; scripts/run_* = local colcon workspace.
+#
 # Usage:
-#   scripts/run_compose.sh                            # default bridge launch
-#   scripts/run_compose.sh build                      # build image (CARLA_VERSION=1.0)
-#   scripts/run_compose.sh gui                        # carla_gui (xhost +local:docker)
-#   scripts/run_compose.sh gui --offline
-#   scripts/run_compose.sh bash                       # ROS-sourced shell
-#   scripts/run_compose.sh net-check                  # carla_net_check_010
-#   scripts/run_compose.sh launch vehicle:=mkz network:=wifi
-#   scripts/run_compose.sh run ros2 topic list        # arbitrary command in the container
-#   scripts/run_compose.sh mediamtx                   # RTSP server for network:=wired_rtsp (CARLA PC)
-#   scripts/run_compose.sh mediamtx down              # stop MediaMTX
-#   CARLA_VERSION=0.9.16 scripts/run_compose.sh build
-#   scripts/run_compose.sh down                       # stop compose services (if any)
-#   scripts/run_compose.sh --help
+#   scripts/docker_run_compose.sh                            # default bridge launch
+#   scripts/docker_run_compose.sh build                      # build image (CARLA_VERSION=1.0)
+#   scripts/docker_run_compose.sh gui                        # carla_gui (xhost +local:docker)
+#   scripts/docker_run_compose.sh gui --offline
+#   scripts/docker_run_compose.sh bash                       # ROS-sourced shell
+#   scripts/docker_run_compose.sh net-check                  # carla_net_check_010
+#   scripts/docker_run_compose.sh launch vehicle:=mkz network:=wifi
+#   scripts/docker_run_compose.sh run ros2 topic list        # arbitrary command in the container
+#   scripts/docker_run_compose.sh mediamtx                   # RTSP server for network:=wired_rtsp (CARLA PC)
+#   scripts/docker_run_compose.sh mediamtx down              # stop MediaMTX
+#   scripts/docker_run_compose.sh rtsp                       # = docker_rtsp_bridge.sh --no-gui
+#   scripts/docker_run_compose.sh rtsp-gui                   # = docker_rtsp_bridge.sh
+#   scripts/docker_run_compose.sh rtsp-compressed host:=...  # = docker_rtsp_compressed.sh
+#   CARLA_VERSION=0.9.16 scripts/docker_run_compose.sh build
+#   scripts/docker_run_compose.sh down                       # stop compose services (if any)
+#   scripts/docker_run_compose.sh --help
 set -euo pipefail
 
-PKG_ROOT=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)
+SCRIPT_DIR=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)
+PKG_ROOT=$(cd "$SCRIPT_DIR/.." && pwd)
 COMPOSE_FILE=$PKG_ROOT/docker/compose.yaml
 COMPOSE=(docker compose -f "$COMPOSE_FILE")
 
@@ -116,9 +122,20 @@ case "$cmd" in
                 ;;
         esac
         ;;
+    rtsp|rtsp-gui|rtsp_gui)
+        shift
+        gui_flag=()
+        if [ "$cmd" = rtsp ]; then
+            gui_flag=(--no-gui)
+        fi
+        exec "$SCRIPT_DIR/docker_rtsp_bridge.sh" "${gui_flag[@]}" "$@"
+        ;;
+    rtsp-compressed|rtsp_compressed)
+        shift
+        exec "$SCRIPT_DIR/docker_rtsp_compressed.sh" "$@"
+        ;;
     launch)
         shift
-        # GUI launch needs X; harmless for headless.
         case " $* " in
             *" gui:=true "*|*" gui:=1 "*) allow_x11 ;;
         esac
@@ -132,7 +149,6 @@ case "$cmd" in
         fi
         case "$1" in
             ros2)
-                # common GUI entrypoints
                 case "${2:-} ${3:-}" in
                     "run kiapi_carla_bridge"|"launch kiapi_carla_bridge")
                         case "$*" in
@@ -146,7 +162,6 @@ case "$cmd" in
         run_bridge "$@"
         ;;
     *)
-        # Unknown first token: treat the whole argv as the container command.
         run_bridge "$@"
         ;;
 esac

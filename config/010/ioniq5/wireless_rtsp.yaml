@@ -4,6 +4,8 @@
 #   sensor mux <mux_host>:8555             -> LiDAR, IMU, GNSS, CameraInfo, /tf, /tf_static, /clock, odometry
 #   control_topic                          -> vehicle_control_cmd of the bridge (over the mux)
 # Link budget: 7 x ~4 Mbit/s H.264 + LiDAR ~220 Mbit/s (175000 points x 16 B x 10 Hz) + small topics.
+# Docker: scripts/docker_rtsp_compressed.sh host:=<CARLA_PC_IP>
+# Local colcon: scripts/run_rtsp_compressed.sh host:=<CARLA_PC_IP>
 # Select with: ros2 launch kiapi_carla_bridge kiapi_carla_rtsp_compressed.launch.xml vehicle:=ioniq5 network:=wireless_rtsp
 /**:
   ros__parameters:

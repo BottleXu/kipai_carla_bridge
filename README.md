@@ -147,9 +147,13 @@ docker compose -f docker/compose.yaml run --rm bridge \
   ros2 launch kiapi_carla_bridge kiapi_carla_bridge.launch.xml vehicle:=mkz operation_mode:=attach
 docker compose -f docker/compose.yaml run --rm bridge ros2 run kiapi_carla_bridge carla_net_check_010
 docker compose -f docker/compose.yaml run --rm bridge bash  # ROS 환경이 source된 셸
-docker compose -f docker/compose.yaml up -d mediamtx        # RTSP 서버 (network:=wired_rtsp, CARLA PC)
-scripts/run_compose.sh mediamtx                             # 위와 같음
-scripts/run_compose.sh mediamtx down                        # MediaMTX 중지
+# RTSP — docker_* = Docker 이미지, run_* = 로컬 colcon 워크스페이스
+scripts/docker_run_compose.sh build                         # 1.2.0 이미지 (GStreamer 포함)
+scripts/docker_rtsp_bridge.sh                               # CARLA PC: MediaMTX + wired_rtsp + GUI
+scripts/docker_rtsp_bridge.sh --no-gui                      # GUI 없이
+scripts/docker_rtsp_compressed.sh host:=192.168.13.45       # 원격 PC: RTSP/mux → DDS
+scripts/docker_run_compose.sh mediamtx down                 # MediaMTX만 중지
+# 로컬 (source install/setup.bash 후): scripts/run_rtsp_bridge.sh / run_rtsp_compressed.sh
 ```
 
 - 네트워크와 IPC는 호스트와 공유합니다(`network_mode: host`, `ipc: host`). CARLA 포트와 ROS 2 토픽을
@@ -204,9 +208,11 @@ ros2 launch kiapi_carla_bridge kiapi_carla_bridge.launch.xml network:=wifi
 ros2 launch kiapi_carla_bridge kiapi_carla_bridge.launch.xml network:=wired
 ros2 launch kiapi_carla_bridge kiapi_carla_bridge.launch.xml network:=wired vehicle:=mkz
 
-# RTSP 송출 (ioniq5/wired_rtsp, CARLA PC에서만) + 원격 PC 수신 (ioniq5/wireless_rtsp). RTSP 송출과 원격 수신 절 참고
-ros2 launch kiapi_carla_bridge kiapi_carla_bridge.launch.xml network:=wired_rtsp            # CARLA PC
-ros2 launch kiapi_carla_bridge kiapi_carla_rtsp_compressed.launch.xml host:=192.168.13.45   # 원격 PC
+# RTSP 송출 (ioniq5/wired_rtsp, CARLA PC에서만) + 원격 PC 수신
+scripts/docker_rtsp_bridge.sh                                                               # Docker: MediaMTX + bridge + GUI
+scripts/docker_rtsp_compressed.sh host:=192.168.13.45                                       # Docker: 원격 수신
+scripts/run_rtsp_bridge.sh                                                                  # 로컬 colcon (source install/setup.bash)
+scripts/run_rtsp_compressed.sh host:=192.168.13.45                                          # 로컬 colcon
 
 # CARLA 0.9.16 서버 (916/wifi_model3, 916/wired_model3)
 ros2 launch kiapi_carla_bridge kiapi_carla_bridge.launch.xml version:=916 vehicle:=model3
@@ -761,12 +767,17 @@ PC로는 압축한 카메라와 나머지 센서만 보냅니다. 호스트 사�
 | 수신 | `ioniq5/wireless_rtsp` | 원격 PC (`carla_rtsp_compressed_010`) | RTSP → `<camera>/image/compressed`(JPEG), mux → 원래 메시지 타입으로 로컬 DDS 발행, 로컬 `vehicle_control_cmd` → mux → 브리지 |
 
 ```bash
-# CARLA PC: RTSP 서버(MediaMTX)와 브리지
-scripts/run_compose.sh mediamtx                            # 또는: docker compose -f docker/compose.yaml up -d mediamtx
-ros2 launch kiapi_carla_bridge kiapi_carla_bridge.launch.xml network:=wired_rtsp
+# CARLA PC — Docker 이미지
+scripts/docker_rtsp_bridge.sh                              # MediaMTX + bridge + GUI
+scripts/docker_rtsp_bridge.sh --no-gui
 
-# 원격 PC: CompressedImage + 센서 재발행 (host는 CARLA PC 주소, 기본은 config의 192.168.13.45)
-ros2 launch kiapi_carla_bridge kiapi_carla_rtsp_compressed.launch.xml host:=192.168.13.45
+# CARLA PC — 로컬 colcon (source install/setup.bash; MediaMTX는 Docker 또는 PATH의 mediamtx)
+scripts/run_rtsp_bridge.sh
+scripts/run_rtsp_bridge.sh --no-gui
+
+# 원격 PC (host는 CARLA PC 주소)
+scripts/docker_rtsp_compressed.sh host:=192.168.13.45      # Docker
+scripts/run_rtsp_compressed.sh host:=192.168.13.45         # 로컬 colcon
 ```
 
 - 대역폭: 카메라 7대 × 약 4 Mbit/s(`rtsp.bitrate_kbps`) + LiDAR 약 220 Mbit/s + 작은 토픽. Wi-Fi에서는
@@ -1022,7 +1033,9 @@ launch/            kiapi_carla_bridge.launch.xml, kiapi_carla_teleop.launch.xml,
                    kiapi_carla_rtsp_compressed.launch.xml
 scripts/           install_carla_client.sh (carla Python 클라이언트 교체),
                    carla_gui.sh (ROS 없이 소스 트리에서 carla_gui 실행),
-                   run_compose.sh (docker compose 래퍼: bridge, mediamtx, gui, …)
+                   docker_* (Docker 이미지): docker_run_compose.sh, docker_rtsp_bridge.sh,
+                   docker_rtsp_compressed.sh,
+                   run_* (로컬 colcon): run_rtsp_bridge.sh, run_rtsp_compressed.sh
 Dockerfile         이미지 kiapi/carla_bridge (ROS 2 Humble, carla 클라이언트, carla_msgs, carla_common,
                    display_info_msgs, autoware_perception_msgs, autoware_planning_msgs)
 docker/            compose.yaml (bridge, mediamtx), mediamtx.yml, entrypoint.sh, cyclonedds.xml,
