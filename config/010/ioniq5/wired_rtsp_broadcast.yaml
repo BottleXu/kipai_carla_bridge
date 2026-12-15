@@ -260,7 +260,7 @@
         attributes:
           range: 200.0
           # points_per_second: 4390000
-          points_per_second: 219500
+          points_per_second: 351200   # 80% of the original density
           # rotation_frequency: 20.0
           rotation_frequency: 10.0
           sensor_tick: 0.1
