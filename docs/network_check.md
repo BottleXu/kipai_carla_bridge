@@ -97,7 +97,7 @@ RPC 포트(`port`)와 센서 스트리밍 포트(`port + 1`)에 실제로 연결
 ```
 
 - `2000: NOT reachable (Connection refused)`: 서버(`CarlaUnreal.sh`)가 꺼져 있거나 포트가 다릅니다.
-  `Connection timed out`이면 방화벽이나 라우팅 문제입니다.
+`Connection timed out`이면 방화벽이나 라우팅 문제입니다.
 - `2001`만 막혀 있으면 RPC는 되지만 **센서 데이터가 오지 않습니다**. 서버 방화벽에서 2001을 엽니다.
 - Traffic Manager(`tm_port`, 8000)는 이 도구가 점검하지 않습니다. NPC를 쓸 때만 필요합니다.
 
@@ -112,9 +112,9 @@ RPC 포트(`port`)와 센서 스트리밍 포트(`port + 1`)에 실제로 연결
 ```
 
 - `VERSION MISMATCH`: 클라이언트를 서버 버전으로 바꿉니다(`scripts/install_carla_client.sh`). 0.9.x
-  클라이언트로 0.10 서버에 접속하면 프로세스가 죽으므로 `carla_net_check_010`은 여기서 멈춥니다.
+클라이언트로 0.10 서버에 접속하면 프로세스가 죽으므로 `carla_net_check_010`은 여기서 멈춥니다.
 - `round trip`은 매 tick 제어·조회 호출에 더해지는 지연입니다. tick 간격(`fixed_delta_seconds` 0.05초 =
-  50 ms)에 비해 작아야 합니다.
+50 ms)에 비해 작아야 합니다.
 - `synchronous_mode True`이면 다른 클라이언트(브리지 등)가 tick을 진행 중입니다.
 
 ### 5. 센서 스트리밍 (`--stream`)
@@ -130,9 +130,9 @@ RPC 포트(`port`)와 센서 스트리밍 포트(`port + 1`)에 실제로 연결
 ```
 
 - 월드가 동기 모드면 다른 클라이언트가 tick할 때만 데이터가 흐르므로 경고가 나옵니다. 의미 있는
-  측정을 하려면 **브리지를 먼저 끄세요**. 브리지가 정상 종료하면 월드가 비동기 모드로 돌아갑니다.
+측정을 하려면 **브리지를 먼저 끄세요**. 브리지가 정상 종료하면 월드가 비동기 모드로 돌아갑니다.
 - 비동기 모드에서는 서버 프레임 속도가 이미지 수의 상한입니다. 서버가 느리면 처리량이 실제 네트워크
-  한계보다 낮게 나올 수 있습니다. `--image-size`를 키우면 네트워크 쪽 한계를 보기 쉽습니다.
+한계보다 낮게 나올 수 있습니다. `--image-size`를 키우면 네트워크 쪽 한계를 보기 쉽습니다.
 - `no images received`: 스트리밍 포트(2001)나 서버 tick을 확인합니다.
 
 ## config별 속도 추정
@@ -187,8 +187,9 @@ LiDAR가 상한값이라 실제 필요량은 표보다 작습니다. `wired_*`�
 처리량이 부족할 때 줄일 항목(효과가 큰 순서):
 
 1. **카메라 해상도:** 데이터량이 `가로 x 세로`에 비례합니다. 800x600 -> 320x240이면 1/6입니다.
-2. **`sensor_tick`:** 카메라와 LiDAR를 매 tick(20 Hz) 대신 10 Hz(`0.1`)나 5 Hz(`0.2`)로 낮춥니다.
-3. **LiDAR `points_per_second`, `channels`:** 점 수에 비례합니다. `rotation_frequency`는
+2. `sensor_tick`**:** 카메라와 LiDAR를 매 tick(20 Hz) 대신 10 Hz(`0.1`)나 5 Hz(`0.2`)로 낮춥니다.
+3. **LiDAR** `points_per_second`**,** `channels`**:** 점 수에 비례합니다. `rotation_frequency`는
+
    `1 / fixed_delta_seconds`로 유지합니다([LiDAR 설정 규칙](config.md#lidar-설정-규칙)).
 4. **필요 없는 센서 제거:** `sensor_names`에서 뺍니다.
 
