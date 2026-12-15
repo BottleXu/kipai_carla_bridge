@@ -232,11 +232,13 @@ class ProcessRunner:
         return env
 
     def _script(self, command):
+        # Always source the workspace overlay when known so newly built packages
+        # (e.g. point_cloud_transport_*) appear even if the GUI inherited a stale ROS env.
         lines = []
         if not os.environ.get('ROS_DISTRO'):
             lines.append('source {}'.format(self.ros_setup))
-            if self.workspace_setup:
-                lines.append('source {}'.format(self.workspace_setup))
+        if self.workspace_setup:
+            lines.append('source {}'.format(self.workspace_setup))
         lines.append(command)
         return '\n'.join(lines)
 
