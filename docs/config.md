@@ -254,7 +254,7 @@ for i, p in enumerate(c.get_world().get_map().get_spawn_points()): print(i, p.lo
 | `mode.subscribe.teleop.utm_origin` | `""` | CARLA 원점의 UTM52N `"easting, northing"`. `""`이면 OpenDRIVE 헤더 |
 
 `publish` 방식별 차이와 선택 방법은 [로컬라이제이션 모드](localization_modes.md), `subscribe` 동작은
-[README의 Transform 모드](../README.md#transform-모드)를 보세요.
+[README Running modes](../README.md#3-running-modes)와 [로컬라이제이션 모드](localization_modes.md)를 보세요.
 
 ### NPC 트래픽
 
@@ -269,7 +269,7 @@ for i, p in enumerate(c.get_world().get_map().get_spawn_points()): print(i, p.lo
 
 0.10.0 / 1.0 브리지만 지원합니다. 기본값은 모두 꺼져 있어 지금과 같이 DDS로만 발행합니다. 켜면 브리지가
 CARLA PC에서만 시작합니다(`host`가 loopback이나 이 PC의 주소가 아니면 `ValueError`). 사용법은
-[README의 RTSP 송출과 원격 수신](../README.md#rtsp-송출과-원격-수신-0100--10)을 보세요.
+[README publish(rtsp)](../README.md#3b-publish-rtsp)를 보세요.
 
 ```yaml
     publish_image: false

@@ -117,11 +117,35 @@ def test_slow_client_drops_oldest():
     sock = socket.create_connection(('127.0.0.1', port))
     try:
         assert _wait(server.has_clients)
-        for _ in range(2000):
-            server.send('sensor_msgs/msg/Imu', '/imu', b'\x00' * 4096)  # never blocks the caller
+        for i in range(2000):
+            # Distinct topics so coalesce cannot collapse the queue to one frame.
+            server.send('sensor_msgs/msg/Imu', '/imu/{}'.format(i), b'\x00' * 4096)
         with server._lock:
             link = server._clients[0]
         assert link._bytes <= 1024 + 4200
+    finally:
+        sock.close()
+        server.stop()
+
+
+def test_coalesce_keeps_latest_per_topic():
+    port = _free_port()
+    server = sensor_mux.MuxServer('127.0.0.1', port, _Log(), max_queue_bytes=64 * 1024 * 1024)
+    server.start()
+    sock = socket.create_connection(('127.0.0.1', port))
+    try:
+        assert _wait(server.has_clients)
+        with server._lock:
+            link = server._clients[0]
+        # Pause the send loop by not reading; fill with many lidar + one gnss.
+        for i in range(50):
+            server.send('sensor_msgs/msg/PointCloud2', '/lidar', b'L' + bytes([i & 255]) + b'\x00' * 100)
+        server.send('sensor_msgs/msg/NavSatFix', '/gnss', b'G')
+        with link._cond:
+            topics = [topic for topic, _ in link._queue]
+        assert topics.count('/lidar') == 1
+        assert topics.count('/gnss') == 1
+        assert '/lidar' in topics and '/gnss' in topics
     finally:
         sock.close()
         server.stop()

@@ -8,8 +8,10 @@ Frame (big endian), in both directions:
   payload: the message serialized as ROS 2 CDR (rclpy.serialization)
 
 The bridge listens (MuxServer) and the remote node connects (MuxClient). Latched frames (/tf_static) are
-kept and sent first to every new client. Downlink queues drop the oldest frames when a client falls
-behind, so the tick never waits on the network. No carla import: used by the remote node too.
+kept and sent first to every new client. Downlink queues keep only the latest frame per non-latched
+topic (so a slow link drops stale LiDAR instead of stalling GNSS/IMU), and still drop from the head
+when over max_queue_bytes. The tick never waits on the network. No carla import: used by the remote
+node too.
 """
 
 import collections
@@ -96,8 +98,9 @@ def read_frame(sock):
 
 def _tune(sock):
     sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-    sock.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 8 * 1024 * 1024)
-    sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 8 * 1024 * 1024)
+    # LiDAR PointCloud2 is ~3 MB/frame; large buffers reduce stall under bursty publish.
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 32 * 1024 * 1024)
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 32 * 1024 * 1024)
 
 
 class _Throttle:
@@ -121,6 +124,7 @@ class _ClientLink:
         self.server = server
         self.sock = sock
         self.address = address
+        # (topic, frame) — non-latched topics replace an older queued frame for the same topic.
         self._queue = collections.deque()
         self._bytes = 0
         self._cond = threading.Condition()
@@ -129,15 +133,25 @@ class _ClientLink:
         threading.Thread(target=self._send_loop, daemon=True).start()
         threading.Thread(target=self._recv_loop, daemon=True).start()
 
-    def enqueue(self, frame):
+    def enqueue(self, topic, frame, latched=False):
         with self._cond:
             if self._closed:
                 return
-            self._queue.append(frame)
-            self._bytes += len(frame)
             dropped = 0
+            if not latched:
+                kept = collections.deque()
+                for queued_topic, queued_frame in self._queue:
+                    if queued_topic == topic:
+                        self._bytes -= len(queued_frame)
+                        dropped += 1
+                    else:
+                        kept.append((queued_topic, queued_frame))
+                self._queue = kept
+            self._queue.append((topic, frame))
+            self._bytes += len(frame)
             while self._bytes > self.server.max_queue_bytes and len(self._queue) > 1:
-                self._bytes -= len(self._queue.popleft())
+                _, old = self._queue.popleft()
+                self._bytes -= len(old)
                 dropped += 1
             self._cond.notify()
         if dropped and self._drop_log.ready():
@@ -152,7 +166,7 @@ class _ClientLink:
                         self._cond.wait()
                     if self._closed:
                         return
-                    frame = self._queue.popleft()
+                    _, frame = self._queue.popleft()
                     self._bytes -= len(frame)
                 self.sock.sendall(frame)
         except OSError:
@@ -216,9 +230,9 @@ class MuxServer:
             link = _ClientLink(self, sock, address)
             with self._lock:
                 self._clients.append(link)
-                latched = list(self._latched.values())
-            for frame in latched:
-                link.enqueue(frame)
+                latched = list(self._latched.items())
+            for topic, frame in latched:
+                link.enqueue(topic, frame, latched=True)
             self.logger.info('sensor mux: client {}:{} connected'.format(*address))
 
     def remove(self, link):
@@ -239,7 +253,7 @@ class MuxServer:
                 self._latched[topic] = frame
             clients = list(self._clients)
         for link in clients:
-            link.enqueue(frame)
+            link.enqueue(topic, frame, latched=latched)
 
     def subscribe(self, topic, msg_type, callback):
         """Call callback(msg) for uplink frames on topic (e.g. vehicle_control_cmd from the remote PC)."""
@@ -290,22 +304,61 @@ class RoutedPublisher:
 
 
 class MuxClient:
-    """Connects to a MuxServer, reconnects every retry_seconds, and calls on_frame for every downlink frame."""
+    """Connects to a MuxServer, reconnects every retry_seconds, and calls on_frame for every downlink frame.
 
-    def __init__(self, host, port, logger, on_frame, retry_seconds=2.0):
+    TCP reads stay on a dedicated thread; on_frame runs on a publisher thread so a slow DDS publish
+    (large PointCloud2) does not stall draining the socket. Non-latched topics keep only the latest
+    queued frame per topic.
+    """
+
+    def __init__(self, host, port, logger, on_frame, retry_seconds=2.0, max_pending=64):
         self.host = host
         self.port = int(port)
         self.logger = logger
         self.on_frame = on_frame
         self.retry_seconds = retry_seconds
+        self.max_pending = max_pending
         self._sock = None
         self._send_lock = threading.Lock()
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._run, daemon=True)
+        self._pub_thread = threading.Thread(target=self._publish_loop, daemon=True)
         self._fail_log = _Throttle()
+        self._pending = collections.OrderedDict()  # topic -> (type_str, topic, latched, payload)
+        self._pending_cond = threading.Condition()
+        self._pending_drops = 0
 
     def start(self):
+        self._pub_thread.start()
         self._thread.start()
+
+    def _enqueue_downlink(self, type_str, topic, latched, payload):
+        with self._pending_cond:
+            if topic in self._pending and not latched:
+                self._pending_drops += 1
+            elif len(self._pending) >= self.max_pending and not latched:
+                # Drop the oldest non-latched entry to make room.
+                for key, (_, _, was_latched, _) in list(self._pending.items()):
+                    if not was_latched:
+                        del self._pending[key]
+                        self._pending_drops += 1
+                        break
+            self._pending[topic] = (type_str, topic, latched, payload)
+            self._pending.move_to_end(topic)
+            self._pending_cond.notify()
+
+    def _publish_loop(self):
+        while not self._stop.is_set():
+            with self._pending_cond:
+                while not self._pending and not self._stop.is_set():
+                    self._pending_cond.wait(timeout=0.5)
+                if self._stop.is_set():
+                    return
+                _, frame = self._pending.popitem(last=False)
+            try:
+                self.on_frame(*frame)
+            except Exception as e:  # pylint: disable=broad-except
+                self.logger.warn('sensor mux on_frame: {}'.format(e), throttle_duration_sec=10.0)
 
     def _run(self):
         while not self._stop.is_set():
@@ -324,7 +377,7 @@ class MuxClient:
                 self._sock = sock
             try:
                 while not self._stop.is_set():
-                    self.on_frame(*read_frame(sock))
+                    self._enqueue_downlink(*read_frame(sock))
             except (OSError, ConnectionError, ValueError, struct.error) as e:
                 if not self._stop.is_set():
                     self.logger.warn('sensor mux: disconnected ({})'.format(e))
@@ -348,6 +401,8 @@ class MuxClient:
 
     def stop(self):
         self._stop.set()
+        with self._pending_cond:
+            self._pending_cond.notify_all()
         with self._send_lock:
             sock = self._sock
         if sock is not None:
@@ -357,3 +412,5 @@ class MuxClient:
                 pass
         if self._thread.is_alive():
             self._thread.join(2.0)
+        if self._pub_thread.is_alive():
+            self._pub_thread.join(2.0)

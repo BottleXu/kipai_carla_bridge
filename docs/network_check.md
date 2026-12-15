@@ -187,9 +187,11 @@ LiDAR가 상한값이라 실제 필요량은 표보다 작습니다. `wired_*`�
 
 `wired_rtsp_broadcast`는 브리지가 CARLA PC에서 돌아 2001의 원본 데이터(약 2630 Mbit/s)가 loopback에만 흐르고,
 원격 PC로는 H.264 카메라(7대 합계 약 28 Mbit/s, `rtsp.bitrate_kbps`)와 sensor mux(주로 LiDAR)만 나갑니다.
-LiDAR 행은 상한값이고 실제 점 수(스캔당 약 175000점 x 16 B x 10 Hz)로는 약 224 Mbit/s입니다. 무선에서는
-LiDAR가 병목이므로 `points_per_second`나 LiDAR `sensor_tick`을 줄입니다. 이 모드에서 `carla_net_check --stream`은
-CARLA PC에서 실행해야 의미가 있습니다([README의 RTSP 송출과 원격 수신](../README.md#rtsp-송출과-원격-수신-0100--10)).
+LiDAR 행은 상한값이고 실제 점 수(스캔당 약 175000점 x 16 B x 10 Hz)로는 약 224 Mbit/s입니다. 링크가 그보다
+느리면 stream 쪽 `ros2 topic hz .../lidar`가 10 Hz가 아니라 수 Hz(예: ~50 Mbit/s면 약 2 Hz)로 떨어집니다.
+mux는 토픽마다 최신 프레임만 남기므로 GNSS/IMU는 LiDAR 적체에 덜 묶입니다. 무선에서는 LiDAR가 병목이므로
+`points_per_second`나 LiDAR `sensor_tick`을 줄입니다. 이 모드에서 `carla_net_check --stream`은
+CARLA PC에서 실행해야 의미가 있습니다([README publish(rtsp)](../README.md#3b-publish-rtsp)).
 
 처리량이 부족할 때 줄일 항목(효과가 큰 순서):
 

@@ -69,7 +69,7 @@ default,0,1.39,2.78,4.17,...
 
   출력의 뒤 차축 위치를 `--rear-axle-x`에, steer 1.0일 때 앞바퀴 각도를 `--full-steer-deg`에,
   휠베이스를 `--wheel-base`에 넣습니다. `carla_vehicle_info_010`은 README의
-  [차량 파라미터 측정](../README.md#차량-파라미터-측정-carla_vehicle_info_010)을 보세요.
+  [차량 파라미터 측정](carla_010.md#차량-파라미터-측정-carla_vehicle_info_010)을 보세요.
 
 ## 측정 실행
 

@@ -42,14 +42,14 @@ flowchart LR
 `operation_mode:=guest`를 함께 줍니다.
 
 `mode.transform`은 게스트와 독립입니다. `transform_mode:=subscribe`를 주면 게스트 차량이 외부 pose
-(Autoware 또는 teleop)를 따라 움직이며 센서를 발행합니다([README의 Transform 모드](../README.md#transform-모드)).
+(Autoware 또는 teleop)를 따라 움직이며 센서를 발행합니다([README Running modes](../README.md#3-running-modes)).
 
 ## 준비
 
 - 호스트 브리지가 서버에서 동기 모드로 실행 중이어야 합니다. 로그에 `mode: operation own, ...; own tick, ...`이
   나온 상태입니다.
 - 게스트 PC에 서버와 같은 0.10.0 Python 클라이언트가 설치되어 있어야 합니다
-  ([README](../README.md#python-클라이언트-교체) 참고).
+  ([Python 클라이언트 교체](carla_010.md#python-클라이언트-교체) 참고).
 - 게스트 PC에서 서버의 TCP 2000(RPC)과 2001(센서 스트리밍)에 접근할 수 있어야 합니다. Traffic
   Manager 포트(8000)는 쓰지 않습니다.
 - 서버 IP는 `carla_net_check_010`으로 미리 점검할 수 있습니다([네트워크 점검](network_check.md)).
@@ -94,13 +94,13 @@ sensor rgb_front (sensor.camera.rgb) -> /carla/guest_vehicle/rgb_front
 | `role_name` | config (`guest_vehicle`) | 게스트 차량의 role_name. 서버 안에서 고유해야 함 |
 | `spawn_point_index` | config (`16`) | 맵 spawn point 번호. 점유되어 있으면 다음 빈 지점 사용 |
 | `enable_control` | config | `vehicle_control_cmd`를 CARLA에 적용 |
-| `transform_mode` | config (`publish`) | `publish`, `subscribe`, `none`. [README의 Transform 모드](../README.md#transform-모드) |
+| `transform_mode` | config (`publish`) | `publish`, `subscribe`, `none`. [README Running modes](../README.md#3-running-modes) |
 | `publish_mode` | config (`direct`) | ego pose TF 방식, [로컬라이제이션 모드](localization_modes.md) 참고 |
 | `subscribe_source`, `vehicle_id` | config (`autoware`, `1`) | `transform_mode:=subscribe`의 pose 소스와 teleop 차량 |
 | `tracking_camera` | `false` | 서버의 spectator를 게스트 차량에 맞춤. [규칙](#규칙) 참고 |
 
 `town`, `num_vehicles`, `num_walkers`는 받더라도 게스트에서는 무시되거나 강제값으로
-덮어써집니다. 기본값이 config인 인자는 [kiapi_carla_bridge.launch.xml](../README.md#launch-인자-kiapi_carla_bridgelaunchxml)과
+덮어써집니다. 기본값이 config인 인자는 [README Usage](../README.md#4-usage-with-running-modes)와
 같이, 주지 않으면 config 값을 그대로 씁니다. 센서 구성, `vehicle_filter`, `spawn_point` 등을 바꾸려면
 `mkz/wifi_guest.yaml`을 복사해 `params_file:=`로 지정하세요.
 
@@ -184,5 +184,5 @@ ros2 launch autoware_launch autoware_carla_v0_10_0.launch.xml carla_topic_prefix
 | `CARLA error: time-out of ... while waiting for the simulator` 반복 | 서버가 동기 모드인데 tick을 진행하는 호스트가 없습니다(호스트가 비정상 종료되면 동기 모드가 남음). 호스트 브리지를 실행하세요 |
 | `a vehicle with role_name '...' already exists` | 같은 `role_name`의 차량이 서버에 있습니다. 다른 `role_name`을 쓰거나, 이전 게스트가 남긴 차량이면 그 게스트를 정상 종료하세요 |
 | `failed to spawn the ego vehicle (spawn point occupied?)` | 맵의 모든 spawn point가 막혔습니다. `spawn_point`로 빈 위치를 직접 지정하세요 |
-| `installed carla Python client is 0.9.x` | 0.10.0 클라이언트를 설치하세요([README](../README.md#python-클라이언트-교체)) |
+| `installed carla Python client is 0.9.x` | 0.10.0 클라이언트를 설치하세요([Python 클라이언트 교체](carla_010.md#python-클라이언트-교체)) |
 | `<sensor>: no data for frame ...` 반복 | 센서 데이터가 `sensor_timeout` 안에 오지 않습니다. 네트워크 대역폭을 점검하고 센서를 줄이세요 |

@@ -4,7 +4,7 @@
 `mode.publish.select`는 이 pose의 **위치를 어디서 구하는지**(CARLA 정답 또는 GNSS 센서)와 **`map`
 프레임이 어떤 좌표계인지**(CARLA world, UTM, OSM 맵 로컬)를 정합니다. 설정 방법은
 [config 설정](config.md#mode)을 보세요. 외부 pose로 차량을 옮기는 `mode.transform subscribe`는
-[README의 Transform 모드](../README.md#transform-모드)에 있습니다.
+[README Running modes](../README.md#3-running-modes)에 있습니다.
 
 ```yaml
     mode:
