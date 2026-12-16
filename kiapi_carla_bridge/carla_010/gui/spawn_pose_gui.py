@@ -36,6 +36,7 @@ import math
 import os
 import queue
 import shlex
+import shutil
 import signal
 import socket
 import struct
@@ -3326,12 +3327,24 @@ class SpawnPoseWindow(QMainWindow):
                     self.log('Remote Connection / Mode server: RTSP/mux listen '
                              '(host:=127.0.0.1, MediaMTX :8554)')
             if cid == 'rtsp_stream' and self._mux_is_server():
+                # Show busy on the switch while MediaMTX starts (otherwise toggle looks stuck).
+                self.cards[cid].switch.set_state(False, True)
+                QApplication.processEvents()
                 if not self._ensure_mediamtx():
+                    QMessageBox.warning(
+                        self, title,
+                        'MediaMTX(:8554)를 기동하지 못했습니다.\n'
+                        'Mode server는 로컬 MediaMTX가 필요합니다.\n'
+                        'mediamtx를 PATH에 두거나:\n'
+                        '  scripts/docker_run_compose.sh mediamtx')
+                    self._refresh_run()
                     return
                 self.log('RTSP stream / Mode server: MediaMTX :8554 + mux listen')
             command, error = self._command(cid)
             if command is None:
                 self.log('{}: {}'.format(title, error), 'warn')
+                QMessageBox.warning(self, title, error)
+                self._refresh_run()
                 return
             self.runner.start(cid, command)
             self.log('{} 시작: {}'.format(title, command))
@@ -3423,17 +3436,55 @@ class SpawnPoseWindow(QMainWindow):
         rtsp = config.get('rtsp')
         return isinstance(rtsp, dict) and bool(rtsp.get('enable'))
 
-    def _ensure_mediamtx(self):
-        """Start MediaMTX if nothing listens on :8554. Returns False if start failed."""
+    @staticmethod
+    def _mediamtx_listening():
         try:
             with socket.create_connection(('127.0.0.1', 8554), timeout=0.3):
                 return True
         except OSError:
-            pass
-        script = os.path.join(package_scripts_dir(), 'docker_run_compose.sh')
+            return False
+
+    def _wait_mediamtx(self, attempts=40):
+        """Poll :8554 until MediaMTX accepts connections."""
+        for _ in range(attempts):
+            if self._mediamtx_listening():
+                return True
+            time.sleep(0.25)
+            QApplication.processEvents()
+        return False
+
+    def _ensure_mediamtx(self):
+        """Start MediaMTX if nothing listens on :8554. Prefer local binary, then docker."""
+        if self._mediamtx_listening():
+            return True
+        scripts = package_scripts_dir()
+        yml = os.path.normpath(os.path.join(scripts, '..', 'docker', 'mediamtx.yml'))
+        mediamtx_bin = shutil.which('mediamtx')
+        if not mediamtx_bin:
+            for candidate in (os.path.expanduser('~/.local/bin/mediamtx'),
+                              '/usr/local/bin/mediamtx'):
+                if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+                    mediamtx_bin = candidate
+                    break
+        if mediamtx_bin:
+            cmd = [mediamtx_bin, yml] if os.path.isfile(yml) else [mediamtx_bin]
+            self.log('MediaMTX(:8554) 기동: {}'.format(' '.join(cmd)))
+            try:
+                with open('/tmp/kiapi_mediamtx.log', 'ab') as logf:
+                    subprocess.Popen(  # pylint: disable=consider-using-with
+                        cmd, stdout=logf, stderr=subprocess.STDOUT, start_new_session=True)
+            except OSError as e:
+                self.log('MediaMTX 기동 실패: {}'.format(e), 'warn')
+                return False
+            if self._wait_mediamtx():
+                return True
+            self.log('MediaMTX를 시작했지만 :8554에 연결되지 않습니다 '
+                     '(log: /tmp/kiapi_mediamtx.log)', 'warn')
+            return False
+        script = os.path.join(scripts, 'docker_run_compose.sh')
         if not os.path.isfile(script):
-            self.log('MediaMTX(:8554)가 없고 {}도 없습니다. '
-                     'scripts/docker_run_compose.sh mediamtx 를 먼저 실행하세요'.format(script), 'warn')
+            self.log('MediaMTX(:8554)가 없고 mediamtx 바이너리/{} 도 없습니다. '
+                     'mediamtx 설치 또는 scripts/docker_run_compose.sh mediamtx'.format(script), 'warn')
             return False
         self.log('MediaMTX(:8554) 기동: {} mediamtx'.format(script))
         try:
@@ -3447,13 +3498,10 @@ class SpawnPoseWindow(QMainWindow):
             self.log('MediaMTX 기동 실패 (exit {}): {}'.format(
                 completed.returncode, (completed.stdout or '').strip()[-500:]), 'warn')
             return False
-        for _ in range(20):
-            try:
-                with socket.create_connection(('127.0.0.1', 8554), timeout=0.3):
-                    return True
-            except OSError:
-                time.sleep(0.25)
-        self.log('MediaMTX를 시작했지만 :8554에 연결되지 않습니다. 브리지를 다시 시작해 보세요', 'warn')
+        if self._wait_mediamtx():
+            return True
+        self.log('MediaMTX를 시작했지만 :8554에 연결되지 않습니다. '
+                 'scripts/docker_run_compose.sh mediamtx 를 확인하세요', 'warn')
         return False
 
     def _read_view_defaults(self):
