@@ -3189,12 +3189,17 @@ class SpawnPoseWindow(QMainWindow):
                         self.log('Connection 탭에서 원격 PC IP를 입력하세요 (CARLA → 원격)', 'warn')
                         return
                     self.log('broadcast CARLA→원격: mux/RTSP를 {}로 접속 '
-                             '(MediaMTX는 원격 PC에서 기동)'.format(remote))
+                             '(MediaMTX는 원격 PC stream 쪽에서 기동)'.format(remote))
                 else:
                     if not self._ensure_mediamtx():
                         return
                     self.log('broadcast: RTSP/mux 송출, vehicle_control_cmd는 mux로 수신 '
                              '(host:=127.0.0.1, MediaMTX :8554)')
+            # CARLA → 원격: stream listens and pulls RTSP from local MediaMTX.
+            if cid == 'rtsp_stream' and self._link_carla_to_remote():
+                if not self._ensure_mediamtx():
+                    return
+                self.log('stream listen: MediaMTX :8554 + mux listen; 브리지는 이 PC IP로 RTSP/mux 접속')
             command, error = self._command(cid)
             if command is None:
                 self.log('{}: {}'.format(title, error), 'warn')

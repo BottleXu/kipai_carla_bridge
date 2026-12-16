@@ -20,7 +20,7 @@ Changelog for package kiapi_carla_bridge
 
 * Config comments: ``wired_rtsp_broadcast.yaml`` ``mux.mode`` / ``mux.host``;
   ``wireless_rtsp_stream.yaml`` ``mux_mode`` / ``mux_bind``.
-* Docs: README 3.b direction note; ``docs/config.md`` mux/stream params;
+* Docs: README §3 Network connection (direction table); ``docs/config.md`` mux/stream params;
   ``docs/spawn_pose_gui.md`` Connection tab.
 * Tests: producer ``connect`` + consumer ``listen`` downlink/uplink round-trip.
 

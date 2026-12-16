@@ -269,7 +269,7 @@ for i, p in enumerate(c.get_world().get_map().get_spawn_points()): print(i, p.lo
 
 0.10.0 / 1.0 브리지만 지원합니다. 기본값은 모두 꺼져 있어 DDS로만 발행합니다. 켜면 브리지가 CARLA PC에서만
 시작합니다(`host`가 loopback이나 이 PC의 주소가 아니면 `ValueError`). 사용법은
-[README publish(rtsp)](../README.md#3b-publish-rtsp), 대역폭은 [네트워크 점검](network_check.md)을 보세요.
+[README 네트워크 연결](../README.md#3-network-connection), 대역폭은 [네트워크 점검](network_check.md)을 보세요.
 
 호스트 사이에는 DDS를 쓰지 않습니다. 역할별 경로:
 

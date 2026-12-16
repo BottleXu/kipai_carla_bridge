@@ -34,7 +34,7 @@ flowchart LR
 | `python3-numpy`, `python3-transforms3d`, `python3-pyproj`, `python3-yaml` | | 필요 |
 | 서버와 같은 버전의 `carla` Python 클라이언트 (1.0 / 0.10.0은 wheel) | | 필요 |
 | 서버로의 네트워크: TCP `port`(RPC, **2000**), `port + 1`(센서 스트리밍, **2001**), NPC 시 `tm_port`(8000) | | 필요 |
-| GStreamer + MediaMTX ([publish(rtsp)](#3b-publish-rtsp)만) | | 필요 |
+| GStreamer + MediaMTX ([네트워크 연결](#3-network-connection) / [publish(rtsp)](#4b-publish-rtsp)만) | | 필요 |
 | `autoware_perception_msgs`, `autoware_planning_msgs` ([Autoware 표시](docs/autoware_display.md)만) | | 필요 |
 
 빌드는 `carla` 모듈을 import하지 않으므로 클라이언트 없이도 됩니다. **브리지를 실행하려면**
@@ -131,12 +131,71 @@ scripts/docker_run_compose.sh build
   (`docker_run_compose.sh`가 GUI 명령에서 처리).
 - 이미지 클라이언트 버전과 다른 서버에는 연결할 수 없습니다(UE5 이미지로 `version:=916` 불가).
 
-## 3. Running modes
+## 3. Network connection
+
+브리지가 CARLA·원격 PC와 맺는 TCP/RTSP 경로입니다. 실행 모드별 쓰임은
+[4. Running modes](#4-running-modes)를 보세요.
+
+| 링크 | 포트 | 설명 |
+|---|---|---|
+| CARLA RPC | **2000** | `host`/`port` (GUI Connection 탭의 CARLA 서버) |
+| CARLA 센서 스트림 | **2001** (`port+1`) | 원본 센서; RTSP broadcast 시 CARLA PC loopback만 |
+| Traffic Manager | **8000** (`tm_port`) | NPC 시 |
+| RTSP (MediaMTX) | **8554** | H.264 카메라 |
+| sensor mux small | **8555** | `/clock`, TF, IMU, GNSS, odom, status, CameraInfo + control uplink |
+| sensor mux lidar | **8556** | PointCloud2 / CompressedPointCloud2 |
+
+### 3.a. publish(bridge) — DDS
+
+CARLA PC(또는 같은 LAN)에서 브리지가 **2000/2001**로 서버에 붙고, ROS 토픽은 DDS로 소비합니다.
+원격에 raw **2001**을 열면 `ioniq5/wired` 기준 약 2630 Mbit/s가 필요합니다.
+
+### 3.b. publish(rtsp) — broadcast / stream
+
+**2001은 CARLA PC loopback**에 두고, 원격으로는 RTSP+mux만 보냅니다. 호스트 사이 DDS 없음.
+
+| 역할 | config | 실행 위치 | 동작 |
+|---|---|---|---|
+| **broadcast** | `ioniq5/wired_rtsp_broadcast` | CARLA PC | RGB → RTSP; mux small/lidar; control uplink |
+| **stream** | `ioniq5/wireless_rtsp_stream` | 원격 PC | RTSP/mux → 로컬 DDS; control → small mux |
+
+#### TCP / RTSP 개시 방향
+
+프레임 역할(브리지=센서 송신·control 수신)은 같고, **누가 listen하고 누가 dial하는지**만 바꿉니다.
+GUI **Connection** 탭에서 고릅니다.
+
+| 방향 | 언제 | 브리지 | stream | MediaMTX |
+|---|---|---|---|---|
+| **원격 → CARLA** (기본) | 원격이 CARLA PC IP에 닿을 때 | `mux.mode=listen` | `mux_mode=connect` → CARLA IP | **CARLA PC** (`rtsp.url_host` 로컬) |
+| **CARLA → 원격** | CARLA가 사설 IP, 원격이 공인/고정 IP | `mux.mode=connect` + `mux.host`·`rtsp.url_host`=원격 IP | `mux_mode=listen`, `rtsp_host=127.0.0.1` | **원격 PC** (stream 기동 시 GUI가 :8554 기동) |
+
+```mermaid
+flowchart LR
+  subgraph defaultDir [remote_to_CARLA]
+    R1[stream dial] --> B1[bridge listen]
+    R1 --> M1[MediaMTX on CARLA]
+  end
+  subgraph reverseDir [CARLA_to_remote]
+    B2[bridge dial] --> R2[stream listen]
+    B2 --> M2[MediaMTX on remote]
+  end
+```
+
+Launch override: `mux_mode`, `mux_host`, `rtsp_url_host` (브리지);
+`mux_mode`, `mux_bind`, `rtsp_host` (stream). 파라미터 표는
+[config — RTSP/mux](docs/config.md#카메라와-센서-전송-rtsp-mux), 대역폭은
+[네트워크 점검](docs/network_check.md)을 보세요.
+
+LiDAR 압축: `mux.lidar_transport` (`raw` / `zstd` / `draco`).
+`sudo apt install ros-humble-point-cloud-transport-py ros-humble-zstd-point-cloud-transport ros-humble-draco-point-cloud-transport`
+(또는 `ros-humble-point-cloud-transport-plugins`).
+
+## 4. Running modes
 
 | 모드 | 방향 | 포트 / 경로 | 핵심 |
 |---|---|---|---|
 | **a. publish(bridge)** | CARLA → ROS, cmd → CARLA | RPC **2000**, 센서 **2001** | `transform_mode:=publish`(기본). 맵/ego/센서 스폰, 브리지 tick |
-| **b. publish(rtsp)** | CARLA PC broadcast → 원격 stream | 2001은 loopback; 원격 **8554**(RTSP)·**8555**/ **8556**(mux small/lidar) | `wired_rtsp_broadcast` + `kiapi_carla_rtsp_stream` |
+| **b. publish(rtsp)** | CARLA PC broadcast → 원격 stream | 2001은 loopback; **8554**/ **8555**/ **8556** | `wired_rtsp_broadcast` + `kiapi_carla_rtsp_stream` → [3.b](#3b-publishrtsp--broadcast--stream) |
 | **c. subscribe(teleoperation)** | `/server/display_out` → ego pose | 2000 | `transform_mode:=subscribe subscribe_source:=teleop` |
 | **d. subscribe(autoware)** | `/localization/kinematic_state` → ego | 2000 | `transform_mode:=subscribe subscribe_source:=autoware` |
 
@@ -147,7 +206,7 @@ transform 모드와 독립적으로 조합됩니다. `guest`는 [게스트 모�
 브리지 subscribe와 별개입니다 → [teleop 표시](docs/teleop_display.md),
 [Autoware 표시](docs/autoware_display.md).
 
-### 3.a. publish (bridge)
+### 4.a. publish (bridge)
 
 기본 경로입니다. ego pose는 CARLA 물리, odometry/TF를 발행하고 `vehicle_control_cmd`를 적용합니다.
 센서 스트림은 TCP **2001**(`port + 1`)로 받습니다. DDS로 원격 ROS 노드와 직접 통신합니다.
@@ -155,28 +214,12 @@ transform 모드와 독립적으로 조합됩니다. `guest`는 [게스트 모�
 ego pose TF 방식은 `publish_mode`(`mode.publish.select`)로 고릅니다 →
 [로컬라이제이션 모드](docs/localization_modes.md).
 
-### 3.b. publish (rtsp)
+### 4.b. publish (rtsp)
 
-CARLA 센서 스트리밍(2001)은 압축 없는 원본이라 `ioniq5/wired`는 약 2630 Mbit/s가 필요합니다.
-RTSP 모드는 브리지를 CARLA와 같은 PC에서 돌려 **2001을 loopback**에 두고, 원격 PC로는 압축 카메라와
-나머지 센서만 보냅니다. 호스트 사이에는 DDS를 쓰지 않습니다.
+네트워크·방향·포트는 [3. Network connection](#3-network-connection)을 보세요. 실행 예는
+[5. Usage](#5-usage-with-running-modes)입니다.
 
-| 역할 | config | 실행 위치 | 동작 |
-|---|---|---|---|
-| **broadcast** | `ioniq5/wired_rtsp_broadcast` | CARLA PC (`host`가 로컬이 아니면 오류) | RGB → H.264 RTSP(**8554**); small mux(**8555**: IMU/GNSS/TF/`/clock`/… + control); lidar mux(**8556**, `mux.lidar_transport` raw/zstd/draco) |
-| **stream** | `ioniq5/wireless_rtsp_stream` | 원격 PC (`carla_rtsp_stream_010`) | RTSP/mux 구독 → 로컬 DDS(CompressedPointCloud2는 PointCloud2로 decode); control → small mux |
-
-TCP 개시 방향(기본 **원격 → CARLA**): 브리지 `mux.mode=listen`, stream `mux_mode=connect`, MediaMTX는 CARLA PC.
-**CARLA → 원격**(사설 IP CARLA / 공인 원격): 브리지 `mux.mode=connect` + `mux.host`·`rtsp.url_host`=원격,
-stream `mux_mode=listen`, MediaMTX는 원격 PC. GUI **Connection** 탭에서 고릅니다.
-
-원격에는 8554/8555/8556만 열고 2001은 막아도 됩니다. LiDAR 압축은
-`sudo apt install ros-humble-point-cloud-transport-py ros-humble-zstd-point-cloud-transport ros-humble-draco-point-cloud-transport`
-(또는 `ros-humble-point-cloud-transport-plugins`).
-파라미터는 [config — RTSP/mux](docs/config.md#카메라와-센서-전송-rtsp-mux), 대역폭은
-[네트워크 점검](docs/network_check.md)을 보세요.
-
-### 3.c. subscribe (teleoperation)
+### 4.c. subscribe (teleoperation)
 
 `transform_mode:=subscribe` + `subscribe_source:=teleop`: 물리 끔, tick마다
 `/server/display_out`의 `vehicle_id` pose로 `set_transform`. 센서는 발행하고
@@ -184,7 +227,7 @@ odometry/TF/`vehicle_control_cmd`는 하지 않습니다.
 
 표시만 필요하면 [teleop 표시](docs/teleop_display.md)를 쓰세요(센서 없음, tick 안 함).
 
-### 3.d. subscribe (autoware)
+### 4.d. subscribe (autoware)
 
 `transform_mode:=subscribe` + `subscribe_source:=autoware`(기본):
 `/localization/kinematic_state`로 CARLA ego를 옮기고 센서만 발행합니다(실차 pose 센서 시뮬).
@@ -193,7 +236,7 @@ odometry/TF/`vehicle_control_cmd`는 하지 않습니다.
 Autoware `carla_vehicle_interface` 연동은 [Autoware와 함께 쓰기](docs/carla_010.md#autoware와-함께-쓰기)를
 보세요.
 
-## 4. Usage with running modes
+## 5. Usage with running modes
 
 공통 launch 인자(`kiapi_carla_bridge.launch.xml`):
 
@@ -211,7 +254,7 @@ Autoware `carla_vehicle_interface` 연동은 [Autoware와 함께 쓰기](docs/ca
 
 config 경로·전체 파라미터는 [config 설정](docs/config.md)을 보세요.
 
-### 4.a. scripts for colcon workspace
+### 5.a. scripts for colcon workspace
 
 전제: `source ~/3rdparty/carla/carla_ws/install/setup.bash`. 패키지 루트는
 `~/3rdparty/carla/carla_ws/src/kiapi_carla_bridge`입니다.
@@ -226,15 +269,20 @@ scripts/carla_gui.sh                    # ROS/빌드 없이 GUI (실행 탭만 w
 ros2 launch kiapi_carla_bridge kiapi_carla_bridge.launch.xml gui:=true
 ```
 
-**publish (rtsp)**
+**publish (rtsp)** — 기본은 원격→CARLA. CARLA→원격은 GUI Connection 또는
+`mux_mode:=connect mux_host:=<원격> rtsp_url_host:=<원격>` / stream `mux_mode:=listen`.
 
 ```bash
-# CARLA PC
+# CARLA PC (원격 → CARLA)
 scripts/run_rtsp_broadcast.sh           # MediaMTX + 브리지 + GUI
 scripts/run_rtsp_broadcast.sh --no-gui
 
 # 원격 PC (host = CARLA PC)
 scripts/run_rtsp_stream.sh host:=192.168.13.45
+
+# 원격 PC (CARLA → 원격): MediaMTX 로컬 + mux listen
+ros2 launch kiapi_carla_bridge kiapi_carla_rtsp_stream.launch.xml \
+  mux_mode:=listen rtsp_host:=127.0.0.1
 ```
 
 **subscribe (teleoperation / autoware)**
@@ -248,7 +296,7 @@ ros2 launch kiapi_carla_bridge kiapi_carla_bridge.launch.xml \
 
 키보드 teleop·트래킹 카메라는 [스폰 포즈 GUI와 보조 노드](docs/spawn_pose_gui.md)를 보세요.
 
-### 4.b. scripts for docker compose
+### 5.b. scripts for docker compose
 
 전제: 패키지 루트에서 실행. `scripts/docker_*` = Docker 이미지, `scripts/run_*` = 로컬 colcon.
 
@@ -266,15 +314,20 @@ scripts/docker_run_compose.sh bash
 **publish (rtsp)**
 
 ```bash
-# CARLA PC
+# CARLA PC (원격 → CARLA)
 scripts/docker_rtsp_broadcast.sh                           # MediaMTX만 (브리지는 자동 기동 안 함)
 scripts/docker_run_compose.sh launch network:=wired_rtsp_broadcast gui:=true
 scripts/docker_run_compose.sh launch network:=wired_rtsp_broadcast
 scripts/docker_rtsp_broadcast.sh down
 
-# 원격 PC
+# 원격 PC (원격 → CARLA)
 scripts/docker_run_compose.sh run ros2 launch kiapi_carla_bridge \
   kiapi_carla_rtsp_stream.launch.xml host:=192.168.13.45
+
+# 원격 PC (CARLA → 원격): 이 호스트에서 MediaMTX + stream listen
+scripts/docker_rtsp_broadcast.sh
+scripts/docker_run_compose.sh run ros2 launch kiapi_carla_bridge \
+  kiapi_carla_rtsp_stream.launch.xml mux_mode:=listen rtsp_host:=127.0.0.1
 ```
 
 **subscribe (teleoperation / autoware)**
@@ -286,7 +339,7 @@ scripts/docker_run_compose.sh launch \
   transform_mode:=subscribe subscribe_source:=autoware
 ```
 
-## 5. Related documents
+## 6. Related documents
 
 | 문서 | 내용 |
 |---|---|
