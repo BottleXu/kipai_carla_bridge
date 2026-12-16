@@ -75,10 +75,11 @@ GUI 창을 닫아도 브리지는 계속 돌아갑니다. 명령줄 옵션(`--ho
 
 탭 순서: **Connection** (첫 탭) → 스폰 포즈 → 실행 → 시간·날씨 → 트래픽.
 
-- **Connection**: CARLA 서버 `host`/`port`/`연결`, RTSP/mux 원격 링크 방향.
-  - `원격 → CARLA`(기본): 원격 stream이 CARLA PC mux/MediaMTX로 접속.
-  - `CARLA → 원격`: 브리지가 원격 PC IP(`원격 PC IP` 칸)로 mux·RTSP publish. MediaMTX는 원격에서 기동.
-    실행 탭 bridge/RTSP stream 카드가 `mux_mode`/`mux_host`/`rtsp_url_host` 인자를 붙입니다.
+- **Connection** (먼저 Bridge role):
+  - `CARLA client control`(기본): CARLA 클라이언트, 센서 **port 2001**. CARLA host/port → Connect.
+  - `Connection`: 원격 스트림 **85xx** (RTSP/mux). 실행 탭 param은 `wired_rtsp_broadcast` 권장.
+    - Stream direction `Remote to CARLA`(기본): 원격이 CARLA로 dial. MediaMTX on CARLA.
+    - `CARLA to Remote`: Remote host IP 필수. 브리지가 원격으로 dial. MediaMTX on remote.
 - **지도 조작**: 왼쪽 클릭은 아래 "지도 클릭" 동작, 오른쪽(또는 가운데) 드래그는 이동, 휠은 커서 위치
   중심 확대입니다. 상단 `전체 보기`, `EGO로 이동`과 `EGO 따라가기` 토글로 시점을 바꿉니다.
 - **HD 맵**: `지도 레이어`의 `HD 맵` 콤보박스에서 `maps/` 아래 SHP 폴더(국토지리정보원 정밀도로지도

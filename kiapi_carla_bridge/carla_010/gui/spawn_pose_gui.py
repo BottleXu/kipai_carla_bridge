@@ -1582,65 +1582,107 @@ class SpawnPoseWindow(QMainWindow):
         return top
 
     def _build_connection_panel(self):
-        """CARLA RPC host/port and RTSP/mux remote-link direction (first tab)."""
+        """Bridge role, CARLA RPC, and (when Connection) 85xx stream direction (first tab)."""
         panel = QWidget()
         pl = QVBoxLayout(panel)
         pl.setContentsMargins(10, 8, 4, 0)
         pl.setSpacing(10)
 
-        carla = QGroupBox('CARLA 서버')
-        form = QFormLayout(carla)
+        box = QGroupBox('Connection')
+        form = QFormLayout(box)
         form.setSpacing(6)
+
+        self.bridge_role_combo = DarkComboBox()
+        self.bridge_role_combo.addItem('CARLA client control', 'carla_client')
+        self.bridge_role_combo.addItem('Connection', 'connection')
+        self.bridge_role_combo.setCurrentIndex(0)
+        form.addRow('Bridge role', self.bridge_role_combo)
+
+        self.connection_hint = QLabel()
+        self.connection_hint.setWordWrap(True)
+        self.connection_hint.setObjectName('key')
+        form.addRow('', self.connection_hint)
+
         self.host_edit = QLineEdit(self.args.host)
         self.host_edit.setPlaceholderText('예: 127.0.0.1')
-        form.addRow('host', self.host_edit)
+        form.addRow('CARLA host', self.host_edit)
+        port_row = QHBoxLayout()
         self.port_edit = QLineEdit(str(self.args.port))
         self.port_edit.setFixedWidth(80)
-        form.addRow('port', self.port_edit)
-        btn_connect = QPushButton('연결')
+        port_row.addWidget(self.port_edit)
+        btn_connect = QPushButton('Connect')
         btn_connect.setObjectName('primary')
         btn_connect.clicked.connect(self.connect)
-        form.addRow('', btn_connect)
-        pl.addWidget(carla)
+        port_row.addWidget(btn_connect)
+        port_row.addStretch(1)
+        form.addRow('CARLA port', port_row)
 
-        link = QGroupBox('원격 링크 (RTSP / sensor mux)')
-        ll = QVBoxLayout(link)
-        ll.setSpacing(6)
-        hint = QLabel(
-            '기본: 원격 PC가 CARLA PC로 접속합니다.\n'
-            'CARLA → 원격: 아래 원격 PC IP로 브리지가 접속합니다 '
-            '(MediaMTX는 원격 PC).')
-        hint.setWordWrap(True)
-        hint.setObjectName('key')
-        ll.addWidget(hint)
-        self.link_direction_group = QButtonGroup(self)
-        self.link_remote_to_carla = QRadioButton('원격 → CARLA (기본)')
-        self.link_carla_to_remote = QRadioButton('CARLA → 원격')
-        self.link_remote_to_carla.setChecked(True)
-        self.link_direction_group.addButton(self.link_remote_to_carla, 0)
-        self.link_direction_group.addButton(self.link_carla_to_remote, 1)
-        ll.addWidget(self.link_remote_to_carla)
-        ll.addWidget(self.link_carla_to_remote)
-        remote_form = QFormLayout()
-        remote_form.setSpacing(6)
+        self.stream_direction_combo = DarkComboBox()
+        self.stream_direction_combo.addItem('Remote to CARLA', 'remote_to_carla')
+        self.stream_direction_combo.addItem('CARLA to Remote', 'carla_to_remote')
+        self.stream_direction_combo.setCurrentIndex(0)
+        form.addRow('Stream direction', self.stream_direction_combo)
+
         self.remote_host_edit = QLineEdit()
         self.remote_host_edit.setPlaceholderText('예: 203.0.113.45')
-        # IPv4 dotted quad (optional empty until CARLA → 원격 is used).
         self.remote_host_edit.setValidator(QRegExpValidator(
             QRegExp(r'^$|^((25[0-5]|2[0-4]\d|[01]?\d\d?)\.){3}(25[0-5]|2[0-4]\d|[01]?\d\d?)$'),
             self.remote_host_edit))
-        remote_form.addRow('원격 PC IP', self.remote_host_edit)
-        ll.addLayout(remote_form)
-        pl.addWidget(link)
+        form.addRow('Remote host IP', self.remote_host_edit)
+
+        self.bridge_role_combo.currentIndexChanged.connect(self._on_bridge_role_changed)
+        self.stream_direction_combo.currentIndexChanged.connect(self._on_stream_direction_changed)
+        pl.addWidget(box)
         pl.addStretch(1)
+        self._on_bridge_role_changed()
         return panel
 
+    def _bridge_role(self):
+        """'carla_client' or 'connection' from the Connection tab Bridge role combo."""
+        return self.bridge_role_combo.currentData() or 'carla_client'
+
+    def _bridge_role_connection(self):
+        """True when Bridge role is Connection (85xx RTSP/mux stream)."""
+        return self._bridge_role() == 'connection'
+
     def _link_carla_to_remote(self):
-        """True when Connection tab selects CARLA → remote (bridge dials out)."""
-        return self.link_carla_to_remote.isChecked()
+        """True when Connection role + Stream direction CARLA to Remote (bridge dials out)."""
+        return (self._bridge_role_connection()
+                and self.stream_direction_combo.currentData() == 'carla_to_remote')
 
     def _remote_host(self):
         return self.remote_host_edit.text().strip()
+
+    def _on_bridge_role_changed(self, *_args):
+        connection = self._bridge_role_connection()
+        if connection:
+            self.connection_hint.setText(
+                'Remote stream on ports 85xx (RTSP/mux). Prefer param wired_rtsp_broadcast.')
+        else:
+            self.connection_hint.setText('CARLA client; sensors on port 2001 (RPC port+1).')
+        form = self.stream_direction_combo.parentWidget().layout()
+        for field in (self.stream_direction_combo, self.remote_host_edit):
+            field.setVisible(connection)
+            if isinstance(form, QFormLayout):
+                label_w = form.labelForField(field)
+                if label_w is not None:
+                    label_w.setVisible(connection)
+        if connection:
+            box = self.run_options.get('param') if hasattr(self, 'run_options') else None
+            if box is not None and box.findText('wired_rtsp_broadcast') >= 0:
+                self._prefer_combo(box, 'wired_rtsp_broadcast')
+        self._on_stream_direction_changed()
+
+    def _on_stream_direction_changed(self, *_args):
+        connection = self._bridge_role_connection()
+        active = self._link_carla_to_remote()
+        self.remote_host_edit.setEnabled(active)
+        form = self.remote_host_edit.parentWidget().layout()
+        if isinstance(form, QFormLayout):
+            label_w = form.labelForField(self.remote_host_edit)
+            if label_w is not None:
+                label_w.setEnabled(active)
+                label_w.setVisible(connection)
 
     def _build_side_panel(self):
         panel = QWidget()
@@ -3088,7 +3130,10 @@ class SpawnPoseWindow(QMainWindow):
         launch = 'ros2 launch kiapi_carla_bridge '
         params = 'params_file:=' + q(self._selected_config_path())
         if cid == 'bridge':
-            bridge_host = '127.0.0.1' if self._is_rtsp_broadcast() else host
+            use_rtsp = self._bridge_role_connection() or self._is_rtsp_broadcast()
+            if self._bridge_role_connection() and not self._is_rtsp_broadcast():
+                return None, 'Bridge role Connection: 실행 탭 param을 wired_rtsp_broadcast로 고르세요'
+            bridge_host = '127.0.0.1' if use_rtsp else host
             parts = [launch + 'kiapi_carla_bridge.launch.xml', params,
                      'host:=' + q(bridge_host), 'port:=' + port]
             if role:
@@ -3099,10 +3144,10 @@ class SpawnPoseWindow(QMainWindow):
                 parts += ['num_vehicles:=0', 'num_walkers:=0']
             if o['from_spawn'].isChecked() and self.pose_spawn_index is not None:
                 parts.append('spawn_point_index:={}'.format(self.pose_spawn_index))
-            if self._is_rtsp_broadcast() and self._link_carla_to_remote():
+            if use_rtsp and self._link_carla_to_remote():
                 remote = self._remote_host()
                 if not remote:
-                    return None, 'Connection 탭에서 원격 PC IP를 입력하세요 (CARLA → 원격)'
+                    return None, 'Connection 탭에서 Remote host IP를 입력하세요 (CARLA to Remote)'
                 parts += ['mux_mode:=connect', 'mux_host:=' + q(remote), 'rtsp_url_host:=' + q(remote)]
         elif cid == 'rtsp_stream':
             stream_path = bridge_config_path(o['stream_vehicle'].currentText(),
@@ -3182,24 +3227,25 @@ class SpawnPoseWindow(QMainWindow):
                     return
                 if reply == QMessageBox.Yes:
                     self.run_options['operation'].setCurrentText('attach')
-            if cid == 'bridge' and self._is_rtsp_broadcast():
+            use_rtsp = self._bridge_role_connection() or self._is_rtsp_broadcast()
+            if cid == 'bridge' and use_rtsp:
                 if self._link_carla_to_remote():
                     remote = self._remote_host()
                     if not remote:
-                        self.log('Connection 탭에서 원격 PC IP를 입력하세요 (CARLA → 원격)', 'warn')
+                        self.log('Connection 탭에서 Remote host IP를 입력하세요 (CARLA to Remote)', 'warn')
                         return
-                    self.log('broadcast CARLA→원격: mux/RTSP를 {}로 접속 '
-                             '(MediaMTX는 원격 PC stream 쪽에서 기동)'.format(remote))
+                    self.log('Connection / CARLA to Remote: mux/RTSP → {} '
+                             '(MediaMTX on remote stream PC)'.format(remote))
                 else:
                     if not self._ensure_mediamtx():
                         return
-                    self.log('broadcast: RTSP/mux 송출, vehicle_control_cmd는 mux로 수신 '
+                    self.log('Connection / Remote to CARLA: RTSP/mux listen '
                              '(host:=127.0.0.1, MediaMTX :8554)')
-            # CARLA → 원격: stream listens and pulls RTSP from local MediaMTX.
+            # CARLA to Remote: stream listens and pulls RTSP from local MediaMTX.
             if cid == 'rtsp_stream' and self._link_carla_to_remote():
                 if not self._ensure_mediamtx():
                     return
-                self.log('stream listen: MediaMTX :8554 + mux listen; 브리지는 이 PC IP로 RTSP/mux 접속')
+                self.log('stream listen (CARLA to Remote): MediaMTX :8554 + mux listen')
             command, error = self._command(cid)
             if command is None:
                 self.log('{}: {}'.format(title, error), 'warn')

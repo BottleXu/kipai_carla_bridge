@@ -138,36 +138,44 @@ scripts/docker_run_compose.sh build
 
 | 링크 | 포트 | 설명 |
 |---|---|---|
-| CARLA RPC | **2000** | `host`/`port` (GUI Connection 탭의 CARLA 서버) |
-| CARLA 센서 스트림 | **2001** (`port+1`) | 원본 센서; RTSP broadcast 시 CARLA PC loopback만 |
+| CARLA RPC | **2000** | GUI Connection: CARLA host/port → Connect |
+| CARLA 센서 스트림 | **2001** (`port+1`) | Bridge role **CARLA client control**; RTSP Connection 시 loopback만 |
 | Traffic Manager | **8000** (`tm_port`) | NPC 시 |
-| RTSP (MediaMTX) | **8554** | H.264 카메라 |
+| RTSP (MediaMTX) | **8554** | Bridge role **Connection** (85xx) |
 | sensor mux small | **8555** | `/clock`, TF, IMU, GNSS, odom, status, CameraInfo + control uplink |
 | sensor mux lidar | **8556** | PointCloud2 / CompressedPointCloud2 |
+
+GUI **Connection** 탭 Bridge role:
+
+| Role | 포트 | 설명 |
+|---|---|---|
+| **CARLA client control** (기본) | **2000/2001** | CARLA 클라이언트로 제어·센서 수신 (DDS publish) |
+| **Connection** | **85xx** | RTSP/mux 원격 스트림 (`wired_rtsp_broadcast` + stream) |
 
 ### 3.a. publish(bridge) — DDS
 
 CARLA PC(또는 같은 LAN)에서 브리지가 **2000/2001**로 서버에 붙고, ROS 토픽은 DDS로 소비합니다.
 원격에 raw **2001**을 열면 `ioniq5/wired` 기준 약 2630 Mbit/s가 필요합니다.
+GUI Bridge role: **CARLA client control**.
 
 ### 3.b. publish(rtsp) — broadcast / stream
 
 **2001은 CARLA PC loopback**에 두고, 원격으로는 RTSP+mux만 보냅니다. 호스트 사이 DDS 없음.
+GUI Bridge role: **Connection**.
 
 | 역할 | config | 실행 위치 | 동작 |
 |---|---|---|---|
 | **broadcast** | `ioniq5/wired_rtsp_broadcast` | CARLA PC | RGB → RTSP; mux small/lidar; control uplink |
 | **stream** | `ioniq5/wireless_rtsp_stream` | 원격 PC | RTSP/mux → 로컬 DDS; control → small mux |
 
-#### TCP / RTSP 개시 방향
+#### TCP / RTSP 개시 방향 (Stream direction)
 
-프레임 역할(브리지=센서 송신·control 수신)은 같고, **누가 listen하고 누가 dial하는지**만 바꿉니다.
-GUI **Connection** 탭에서 고릅니다.
+프레임 역할은 같고, **누가 listen/dial하는지**만 바꿉니다. Bridge role이 Connection일 때 GUI에서 고릅니다.
 
-| 방향 | 언제 | 브리지 | stream | MediaMTX |
+| Stream direction | 언제 | 브리지 | stream | MediaMTX |
 |---|---|---|---|---|
-| **원격 → CARLA** (기본) | 원격이 CARLA PC IP에 닿을 때 | `mux.mode=listen` | `mux_mode=connect` → CARLA IP | **CARLA PC** (`rtsp.url_host` 로컬) |
-| **CARLA → 원격** | CARLA가 사설 IP, 원격이 공인/고정 IP | `mux.mode=connect` + `mux.host`·`rtsp.url_host`=원격 IP | `mux_mode=listen`, `rtsp_host=127.0.0.1` | **원격 PC** (stream 기동 시 GUI가 :8554 기동) |
+| **Remote to CARLA** (기본) | 원격이 CARLA PC IP에 닿을 때 | `mux.mode=listen` | `mux_mode=connect` → CARLA IP | **CARLA PC** |
+| **CARLA to Remote** | CARLA 사설 / 원격 공인 IP | `mux.mode=connect` + Remote host IP | `mux_mode=listen`, `rtsp_host=127.0.0.1` | **원격 PC** |
 
 ```mermaid
 flowchart LR
@@ -269,18 +277,18 @@ scripts/carla_gui.sh                    # ROS/빌드 없이 GUI (실행 탭만 w
 ros2 launch kiapi_carla_bridge kiapi_carla_bridge.launch.xml gui:=true
 ```
 
-**publish (rtsp)** — 기본은 원격→CARLA. CARLA→원격은 GUI Connection 또는
-`mux_mode:=connect mux_host:=<원격> rtsp_url_host:=<원격>` / stream `mux_mode:=listen`.
+**publish (rtsp)** — GUI Bridge role `Connection`. Stream direction 기본은 Remote to CARLA.
+CARLA to Remote: `mux_mode:=connect mux_host:=<원격> rtsp_url_host:=<원격>` / stream `mux_mode:=listen`.
 
 ```bash
-# CARLA PC (원격 → CARLA)
+# CARLA PC (Remote to CARLA)
 scripts/run_rtsp_broadcast.sh           # MediaMTX + 브리지 + GUI
 scripts/run_rtsp_broadcast.sh --no-gui
 
 # 원격 PC (host = CARLA PC)
 scripts/run_rtsp_stream.sh host:=192.168.13.45
 
-# 원격 PC (CARLA → 원격): MediaMTX 로컬 + mux listen
+# 원격 PC (CARLA to Remote): MediaMTX 로컬 + mux listen
 ros2 launch kiapi_carla_bridge kiapi_carla_rtsp_stream.launch.xml \
   mux_mode:=listen rtsp_host:=127.0.0.1
 ```
@@ -314,17 +322,17 @@ scripts/docker_run_compose.sh bash
 **publish (rtsp)**
 
 ```bash
-# CARLA PC (원격 → CARLA)
+# CARLA PC (Remote to CARLA)
 scripts/docker_rtsp_broadcast.sh                           # MediaMTX만 (브리지는 자동 기동 안 함)
 scripts/docker_run_compose.sh launch network:=wired_rtsp_broadcast gui:=true
 scripts/docker_run_compose.sh launch network:=wired_rtsp_broadcast
 scripts/docker_rtsp_broadcast.sh down
 
-# 원격 PC (원격 → CARLA)
+# 원격 PC (Remote to CARLA)
 scripts/docker_run_compose.sh run ros2 launch kiapi_carla_bridge \
   kiapi_carla_rtsp_stream.launch.xml host:=192.168.13.45
 
-# 원격 PC (CARLA → 원격): 이 호스트에서 MediaMTX + stream listen
+# 원격 PC (CARLA to Remote): 이 호스트에서 MediaMTX + stream listen
 scripts/docker_rtsp_broadcast.sh
 scripts/docker_run_compose.sh run ros2 launch kiapi_carla_bridge \
   kiapi_carla_rtsp_stream.launch.xml mux_mode:=listen rtsp_host:=127.0.0.1

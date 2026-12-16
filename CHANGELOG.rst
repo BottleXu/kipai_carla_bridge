@@ -13,10 +13,10 @@ Changelog for package kiapi_carla_bridge
     (MediaMTX runs on the remote). Launch overrides: ``mux_mode``, ``mux_host``,
     ``rtsp_url_host``; stream: ``mux_mode``, ``mux_bind``, optional ``rtsp_host``.
 
-* Spawn pose GUI: first tab **Connection** — CARLA ``host``/``port``/connect moved from the
-  top bar; remote-link radios ``원격 → CARLA`` (default) and ``CARLA → 원격`` (remote PC host).
-  Bridge / RTSP stream run cards pass the matching launch args; MediaMTX auto-start skipped
-  when dialing out (MediaMTX expected on the remote).
+* Spawn pose GUI: first tab **Connection** — Bridge role combo ``CARLA client control`` (port 2001)
+  / ``Connection`` (85xx); when Connection, Stream direction ``Remote to CARLA`` /
+  ``CARLA to Remote`` (+ Remote host IP). CARLA host/port/Connect on the same tab.
+  Bridge / RTSP stream run cards pass matching launch args; MediaMTX on the listen side.
 
 * Config comments: ``wired_rtsp_broadcast.yaml`` ``mux.mode`` / ``mux.host``;
   ``wireless_rtsp_stream.yaml`` ``mux_mode`` / ``mux_bind``.

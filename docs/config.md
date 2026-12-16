@@ -314,8 +314,8 @@ small과 lidar를 나누는 이유: 큰 PointCloud2 `sendall`이 `/clock`·IMU�
 | `mux.lidar_transport` | `zstd` | LiDAR 압축. **브리지(송신)에서만** 고름. 아래 표 |
 | `mux.publish_local_dds` | `false` | mux 토픽을 이 PC의 DDS에도 발행 |
 
-launch 인자 `mux_mode:=`, `mux_host:=`, `rtsp_url_host:=`로 위 값을 덮어쓸 수 있습니다. GUI **Connection** 탭의
-`CARLA → 원격`이 이 조합을 넣습니다.
+launch 인자 `mux_mode:=`, `mux_host:=`, `rtsp_url_host:=`로 위 값을 덮어쓸 수 있습니다. GUI **Connection** 탭에서
+Bridge role `Connection` + Stream direction `CARLA to Remote`(+ Remote host IP)가 이 조합을 넣습니다.
 
 #### `mux.lidar_transport`
 
