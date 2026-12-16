@@ -1624,9 +1624,12 @@ class SpawnPoseWindow(QMainWindow):
         form.addRow('Stream direction', self.stream_direction_combo)
 
         self.remote_host_edit = QLineEdit()
-        self.remote_host_edit.setPlaceholderText('예: 203.0.113.45')
+        self.remote_host_edit.setPlaceholderText('예: 203.0.113.45 또는 127.0.0.1 (같은 PC)')
+        # IPv4 or localhost (empty allowed until Connect / launch).
         self.remote_host_edit.setValidator(QRegExpValidator(
-            QRegExp(r'^$|^((25[0-5]|2[0-4]\d|[01]?\d\d?)\.){3}(25[0-5]|2[0-4]\d|[01]?\d\d?)$'),
+            QRegExp(
+                r'^$|^localhost$|^((25[0-5]|2[0-4]\d|[01]?\d\d?)\.){3}'
+                r'(25[0-5]|2[0-4]\d|[01]?\d\d?)$'),
             self.remote_host_edit))
         form.addRow('Remote host IP', self.remote_host_edit)
 
@@ -1650,14 +1653,33 @@ class SpawnPoseWindow(QMainWindow):
         return (self._bridge_role_connection()
                 and self.stream_direction_combo.currentData() == 'carla_to_remote')
 
+    @staticmethod
+    def _normalize_host(host):
+        """Strip; map localhost to 127.0.0.1 for GStreamer/MediaMTX."""
+        value = (host or '').strip()
+        if value.lower() == 'localhost':
+            return '127.0.0.1'
+        return value
+
+    @staticmethod
+    def _is_loopback_host(host):
+        h = SpawnPoseWindow._normalize_host(host).lower()
+        return h in ('127.0.0.1', '::1') or h.startswith('127.')
+
     def _remote_host(self):
-        return self.remote_host_edit.text().strip()
+        """Remote peer for CARLA to Remote; empty defaults to 127.0.0.1 for same-PC tests."""
+        value = self._normalize_host(self.remote_host_edit.text())
+        if not value and self._link_carla_to_remote():
+            return '127.0.0.1'
+        return value
 
     def _on_bridge_role_changed(self, *_args):
         connection = self._bridge_role_connection()
         if connection:
             self.connection_hint.setText(
-                'Remote stream on ports 85xx (RTSP/mux). Prefer param wired_rtsp_broadcast.')
+                'Remote stream on ports 85xx (RTSP/mux). Prefer param wired_rtsp_broadcast.\n'
+                'CARLA to Remote: run bridge on CARLA PC; run RTSP stream (+ MediaMTX) on Remote host. '
+                'Same PC: set Remote host IP to 127.0.0.1.')
         else:
             self.connection_hint.setText('CARLA client; sensors on port 2001 (RPC port+1).')
         form = self.stream_direction_combo.parentWidget().layout()
@@ -3146,8 +3168,6 @@ class SpawnPoseWindow(QMainWindow):
                 parts.append('spawn_point_index:={}'.format(self.pose_spawn_index))
             if use_rtsp and self._link_carla_to_remote():
                 remote = self._remote_host()
-                if not remote:
-                    return None, 'Connection 탭에서 Remote host IP를 입력하세요 (CARLA to Remote)'
                 parts += ['mux_mode:=connect', 'mux_host:=' + q(remote), 'rtsp_url_host:=' + q(remote)]
         elif cid == 'rtsp_stream':
             stream_path = bridge_config_path(o['stream_vehicle'].currentText(),
@@ -3157,10 +3177,19 @@ class SpawnPoseWindow(QMainWindow):
             parts = [launch + 'kiapi_carla_rtsp_stream.launch.xml',
                      'params_file:=' + q(stream_path)]
             if self._link_carla_to_remote():
-                # Stream listens; MediaMTX is local to the remote PC.
+                remote = self._remote_host()
+                carla_host = self._normalize_host(host)
+                # Stream listen belongs on the Remote host. Starting it on the CARLA PC while
+                # Remote host IP points elsewhere leaves cameras on the other MediaMTX.
+                if self._is_loopback_host(carla_host) and not self._is_loopback_host(remote):
+                    return None, (
+                        'CARLA to Remote: 이 GUI는 CARLA PC(localhost)입니다. '
+                        'RTSP stream은 Remote host PC({})에서 실행하세요. '
+                        '같은 PC 테스트면 Remote host IP를 127.0.0.1로 두세요'.format(remote))
+                # Stream listens; MediaMTX is local to this (remote) PC.
                 parts += ['mux_mode:=listen', 'rtsp_host:=127.0.0.1']
             else:
-                parts.append('host:=' + q(host))
+                parts.append('host:=' + q(self._normalize_host(host)))
         elif cid == 'tracking':
             parts = [launch + 'kiapi_carla_tracking_camera.launch.xml', params, 'host:=' + q(host), 'port:=' + port]
             if role:
@@ -3231,11 +3260,11 @@ class SpawnPoseWindow(QMainWindow):
             if cid == 'bridge' and use_rtsp:
                 if self._link_carla_to_remote():
                     remote = self._remote_host()
-                    if not remote:
-                        self.log('Connection 탭에서 Remote host IP를 입력하세요 (CARLA to Remote)', 'warn')
-                        return
                     self.log('Connection / CARLA to Remote: mux/RTSP → {} '
-                             '(MediaMTX on remote stream PC)'.format(remote))
+                             '(MediaMTX must run on that host with stream)'.format(remote))
+                    # Same-PC test: MediaMTX lives here too.
+                    if self._is_loopback_host(remote) and not self._ensure_mediamtx():
+                        return
                 else:
                     if not self._ensure_mediamtx():
                         return
