@@ -77,7 +77,7 @@ GUI 창을 닫아도 브리지는 계속 돌아갑니다. 명령줄 옵션(`--ho
 
 - **Connection**: CARLA 서버 `host`/`port`/`연결`, RTSP/mux 원격 링크 방향.
   - `원격 → CARLA`(기본): 원격 stream이 CARLA PC mux/MediaMTX로 접속.
-  - `CARLA → 원격`: 브리지가 원격 PC(`원격 PC host`)로 mux·RTSP publish. MediaMTX는 원격에서 기동.
+  - `CARLA → 원격`: 브리지가 원격 PC IP(`원격 PC IP` 칸)로 mux·RTSP publish. MediaMTX는 원격에서 기동.
     실행 탭 bridge/RTSP stream 카드가 `mux_mode`/`mux_host`/`rtsp_url_host` 인자를 붙입니다.
 - **지도 조작**: 왼쪽 클릭은 아래 "지도 클릭" 동작, 오른쪽(또는 가운데) 드래그는 이동, 휠은 커서 위치
   중심 확대입니다. 상단 `전체 보기`, `EGO로 이동`과 `EGO 따라가기` 토글로 시점을 바꿉니다.

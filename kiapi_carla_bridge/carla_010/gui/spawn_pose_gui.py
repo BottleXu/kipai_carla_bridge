@@ -47,9 +47,10 @@ import time
 
 import numpy as np
 import yaml
-from PyQt5.QtCore import QDate, QLocale, QPointF, QRectF, Qt, QTimer, pyqtSignal
+from PyQt5.QtCore import QDate, QLocale, QPointF, QRectF, QRegExp, Qt, QTimer, pyqtSignal
 from PyQt5.QtGui import (
     QBrush, QColor, QDoubleValidator, QFont, QPainter, QPainterPath, QPen, QPolygonF,
+    QRegExpValidator,
 )
 from PyQt5.QtWidgets import (
     QApplication, QButtonGroup, QCheckBox, QComboBox, QDateEdit, QDoubleSpinBox, QFormLayout,
@@ -1607,7 +1608,7 @@ class SpawnPoseWindow(QMainWindow):
         ll.setSpacing(6)
         hint = QLabel(
             '기본: 원격 PC가 CARLA PC로 접속합니다.\n'
-            'CARLA → 원격: 사설 IP CARLA PC가 공인/고정 IP 장비로 접속합니다 '
+            'CARLA → 원격: 아래 원격 PC IP로 브리지가 접속합니다 '
             '(MediaMTX는 원격 PC).')
         hint.setWordWrap(True)
         hint.setObjectName('key')
@@ -1620,22 +1621,19 @@ class SpawnPoseWindow(QMainWindow):
         self.link_direction_group.addButton(self.link_carla_to_remote, 1)
         ll.addWidget(self.link_remote_to_carla)
         ll.addWidget(self.link_carla_to_remote)
-        remote_row = QHBoxLayout()
-        remote_key = QLabel('원격 PC host')
-        remote_key.setObjectName('key')
-        remote_row.addWidget(remote_key)
+        remote_form = QFormLayout()
+        remote_form.setSpacing(6)
         self.remote_host_edit = QLineEdit()
-        self.remote_host_edit.setPlaceholderText('공인/고정 IP')
-        self.remote_host_edit.setEnabled(False)
-        remote_row.addWidget(self.remote_host_edit, 1)
-        ll.addLayout(remote_row)
-        self.link_carla_to_remote.toggled.connect(self._on_link_direction_changed)
+        self.remote_host_edit.setPlaceholderText('예: 203.0.113.45')
+        # IPv4 dotted quad (optional empty until CARLA → 원격 is used).
+        self.remote_host_edit.setValidator(QRegExpValidator(
+            QRegExp(r'^$|^((25[0-5]|2[0-4]\d|[01]?\d\d?)\.){3}(25[0-5]|2[0-4]\d|[01]?\d\d?)$'),
+            self.remote_host_edit))
+        remote_form.addRow('원격 PC IP', self.remote_host_edit)
+        ll.addLayout(remote_form)
         pl.addWidget(link)
         pl.addStretch(1)
         return panel
-
-    def _on_link_direction_changed(self, carla_to_remote):
-        self.remote_host_edit.setEnabled(bool(carla_to_remote))
 
     def _link_carla_to_remote(self):
         """True when Connection tab selects CARLA → remote (bridge dials out)."""
@@ -3104,7 +3102,7 @@ class SpawnPoseWindow(QMainWindow):
             if self._is_rtsp_broadcast() and self._link_carla_to_remote():
                 remote = self._remote_host()
                 if not remote:
-                    return None, 'Connection 탭에서 원격 PC host를 입력하세요 (CARLA → 원격)'
+                    return None, 'Connection 탭에서 원격 PC IP를 입력하세요 (CARLA → 원격)'
                 parts += ['mux_mode:=connect', 'mux_host:=' + q(remote), 'rtsp_url_host:=' + q(remote)]
         elif cid == 'rtsp_stream':
             stream_path = bridge_config_path(o['stream_vehicle'].currentText(),
@@ -3188,7 +3186,7 @@ class SpawnPoseWindow(QMainWindow):
                 if self._link_carla_to_remote():
                     remote = self._remote_host()
                     if not remote:
-                        self.log('Connection 탭에서 원격 PC host를 입력하세요 (CARLA → 원격)', 'warn')
+                        self.log('Connection 탭에서 원격 PC IP를 입력하세요 (CARLA → 원격)', 'warn')
                         return
                     self.log('broadcast CARLA→원격: mux/RTSP를 {}로 접속 '
                              '(MediaMTX는 원격 PC에서 기동)'.format(remote))
