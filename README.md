@@ -139,55 +139,85 @@ scripts/docker_run_compose.sh build
 | 링크 | 포트 | 설명 |
 |---|---|---|
 | CARLA RPC | **2000** | GUI Connection: CARLA host/port → Connect |
-| CARLA 센서 스트림 | **2001** (`port+1`) | Bridge role **CARLA client control**; RTSP Connection 시 loopback만 |
+| CARLA 센서 스트림 | **2001** (`port+1`) | Bridge role **CARLA client control**; Remote Connection 시 loopback만 |
 | Traffic Manager | **8000** (`tm_port`) | NPC 시 |
-| RTSP (MediaMTX) | **8554** | Bridge role **Connection** (85xx) |
+| RTSP (MediaMTX) | **8554** | Bridge role **Remote Connection** (85xx) |
 | sensor mux small | **8555** | `/clock`, TF, IMU, GNSS, odom, status, CameraInfo + control uplink |
 | sensor mux lidar | **8556** | PointCloud2 / CompressedPointCloud2 |
 
-GUI **Connection** 탭 Bridge role:
+GUI **Connection** 탭:
 
-| Role | 포트 | 설명 |
+| 항목 | 값 | 설명 |
 |---|---|---|
-| **CARLA client control** (기본) | **2000/2001** | CARLA 클라이언트로 제어·센서 수신 (DDS publish) |
-| **Connection** | **85xx** | RTSP/mux 원격 스트림 (`wired_rtsp_broadcast` + stream) |
+| **Bridge role** | **CARLA client control** / **Remote Connection** | Case A vs 85xx |
+| **Mode** | **server** / **client** | Remote Connection만. 이 PC 기준 listen / dial |
+| **Server host IP** | Mode=client일 때 | dial 대상 (공인 또는 CARLA LAN IP) |
+| **CARLA running** | **Y** / **N** | 이 PC에서 bridge를 띄울지. N이면 bridge 거부·stream만 |
+
+### Case A — 기본 (같은 LAN): CARLA client control
+
+다른 PC가 CARLA 서버에 클라이언트(2000/2001)로 붙습니다. **Remote Connection 불필요.**
+
+| PC | Bridge role | Mode | CARLA running | CARLA host | 실행 |
+|---|---|---|---|---|---|
+| CARLA 시뮬 | — | — | — | — | CARLA 서버만 |
+| **다른 PC** | **CARLA client control** | — | (항상 Y) | CARLA IP | Connect + **bridge** (DDS) |
+
+### Case B — NAT (사설 CARLA → 공인 원격): Remote Connection
+
+CARLA `192.168.x.x` → 원격 공인 IP는 가능, 반대 inbound 불가. **원격=server, CARLA=client.**
+
+| PC | Bridge role | Mode | Server host IP | CARLA running | 실행 |
+|---|---|---|---|---|---|
+| **원격** | Remote Connection | **server** | — | **N** | MediaMTX + **RTSP stream** (listen) |
+| **CARLA** | Remote Connection | **client** | 원격 공인 IP | **Y** | **bridge** dial → 원격 85xx |
+
+### Case C — 같은 LAN + 85xx (2001 부담 시): Remote Connection
+
+양방향 가능. 권장: CARLA PC=server, 다른 PC=client.
+
+| PC | Bridge role | Mode | Server host IP | CARLA running | 실행 |
+|---|---|---|---|---|---|
+| **CARLA** | Remote Connection | **server** | — | **Y** | MediaMTX + **bridge** (listen) |
+| **다른 PC** | Remote Connection | **client** | CARLA LAN IP | **N** | **RTSP stream** (dial) |
+
+```mermaid
+flowchart LR
+  subgraph caseA [CaseA_LAN_default]
+    O1[other_PC_client_control] -->|2000_2001| C1[CARLA_server]
+  end
+  subgraph caseB [CaseB_NAT]
+    C2[CARLA_mode_client] -->|85xx_dial| R2[remote_mode_server]
+  end
+  subgraph caseC [CaseC_LAN_rtsp]
+    O3[other_mode_client] -->|85xx_dial| C3[CARLA_mode_server]
+  end
+```
+
+### Mode `server` / `client` (이 PC 기준)
+
+Remote Connection에서만. launch 파라미터 이름은 `listen` / `connect`를 유지합니다.
+
+| Mode | 의미 | launch |
+|---|---|---|
+| **server** | open port (listen 8554/8555/8556, MediaMTX 로컬) | `mux_mode:=listen` |
+| **client** | Server host IP로 connect (dial) | `mux_mode:=connect` + `mux_host` / `host:=` |
 
 ### 3.a. publish(bridge) — DDS
 
 CARLA PC(또는 같은 LAN)에서 브리지가 **2000/2001**로 서버에 붙고, ROS 토픽은 DDS로 소비합니다.
 원격에 raw **2001**을 열면 `ioniq5/wired` 기준 약 2630 Mbit/s가 필요합니다.
-GUI Bridge role: **CARLA client control**.
+GUI: Case A — Bridge role **CARLA client control**.
 
 ### 3.b. publish(rtsp) — broadcast / stream
 
 **2001은 CARLA PC loopback**에 두고, 원격으로는 RTSP+mux만 보냅니다. 호스트 사이 DDS 없음.
-GUI Bridge role: **Connection**.
+GUI: Case B/C — Bridge role **Remote Connection**.
 
-| 역할 | config | 실행 위치 | 동작 |
-|---|---|---|---|
-| **broadcast** | `ioniq5/wired_rtsp_broadcast` | CARLA PC | RGB → RTSP; mux small/lidar; control uplink |
-| **stream** | `ioniq5/wireless_rtsp_stream` | 원격 PC | RTSP/mux → 로컬 DDS; control → small mux |
-
-#### TCP / RTSP 개시 방향 (Stream direction)
-
-프레임 역할은 같고, **누가 listen/dial하는지**만 바꿉니다. Bridge role이 Connection일 때 GUI에서 고릅니다.
-
-| Stream direction | 언제 | 브리지 | stream | MediaMTX |
-|---|---|---|---|---|
-| **Remote to CARLA** (기본) | 원격이 CARLA PC IP에 닿을 때 | `mux.mode=listen` | `mux_mode=connect` → CARLA IP | **CARLA PC** |
-| **CARLA to Remote** | CARLA 사설 / 원격 공인 IP | `mux.mode=connect` + Remote host IP | `mux_mode=listen`, `rtsp_host=127.0.0.1` | **원격 PC** |
-
-```mermaid
-flowchart LR
-  subgraph defaultDir [remote_to_CARLA]
-    R1[stream dial] --> B1[bridge listen]
-    R1 --> M1[MediaMTX on CARLA]
-  end
-  subgraph reverseDir [CARLA_to_remote]
-    B2[bridge dial] --> R2[stream listen]
-    B2 --> M2[MediaMTX on remote]
-  end
-```
+| 역할 | config | 동작 |
+|---|---|---|
+| **broadcast** | `ioniq5/wired_rtsp_broadcast` | RGB → RTSP; mux small/lidar; control uplink |
+| **stream** | `ioniq5/wireless_rtsp_stream` | RTSP/mux → 로컬 DDS; control → small mux |
 
 Launch override: `mux_mode`, `mux_host`, `rtsp_url_host` (브리지);
 `mux_mode`, `mux_bind`, `rtsp_host` (stream). 파라미터 표는
@@ -277,20 +307,25 @@ scripts/carla_gui.sh                    # ROS/빌드 없이 GUI (실행 탭만 w
 ros2 launch kiapi_carla_bridge kiapi_carla_bridge.launch.xml gui:=true
 ```
 
-**publish (rtsp)** — GUI Bridge role `Connection`. Stream direction 기본은 Remote to CARLA.
-CARLA to Remote: `mux_mode:=connect mux_host:=<원격> rtsp_url_host:=<원격>` / stream `mux_mode:=listen`.
+**publish (rtsp)** — GUI Bridge role `Remote Connection`. Case C(LAN): CARLA=server, 원격=client.
+Case B(NAT): 원격=server + stream listen; CARLA=client + bridge dial.
 
 ```bash
-# CARLA PC (Remote to CARLA)
+# Case C — CARLA PC (Mode server, CARLA Y)
 scripts/run_rtsp_broadcast.sh           # MediaMTX + 브리지 + GUI
 scripts/run_rtsp_broadcast.sh --no-gui
 
-# 원격 PC (host = CARLA PC)
+# Case C — 다른 PC (Mode client, CARLA N; host = CARLA PC)
 scripts/run_rtsp_stream.sh host:=192.168.13.45
 
-# 원격 PC (CARLA to Remote): MediaMTX 로컬 + mux listen
+# Case B — 원격 PC (Mode server, CARLA N): MediaMTX 로컬 + mux listen
 ros2 launch kiapi_carla_bridge kiapi_carla_rtsp_stream.launch.xml \
   mux_mode:=listen rtsp_host:=127.0.0.1
+
+# Case B — CARLA PC (Mode client, CARLA Y): bridge dial
+ros2 launch kiapi_carla_bridge kiapi_carla_bridge.launch.xml \
+  network:=wired_rtsp_broadcast \
+  mux_mode:=connect mux_host:=121.185.x.x rtsp_url_host:=121.185.x.x
 ```
 
 **subscribe (teleoperation / autoware)**
@@ -322,17 +357,17 @@ scripts/docker_run_compose.sh bash
 **publish (rtsp)**
 
 ```bash
-# CARLA PC (Remote to CARLA)
+# Case C — CARLA PC (Mode server)
 scripts/docker_rtsp_broadcast.sh                           # MediaMTX만 (브리지는 자동 기동 안 함)
 scripts/docker_run_compose.sh launch network:=wired_rtsp_broadcast gui:=true
 scripts/docker_run_compose.sh launch network:=wired_rtsp_broadcast
 scripts/docker_rtsp_broadcast.sh down
 
-# 원격 PC (Remote to CARLA)
+# Case C — 다른 PC (Mode client; host = CARLA PC)
 scripts/docker_run_compose.sh run ros2 launch kiapi_carla_bridge \
   kiapi_carla_rtsp_stream.launch.xml host:=192.168.13.45
 
-# 원격 PC (CARLA to Remote): 이 호스트에서 MediaMTX + stream listen
+# Case B — 원격 PC (Mode server): MediaMTX + stream listen
 scripts/docker_rtsp_broadcast.sh
 scripts/docker_run_compose.sh run ros2 launch kiapi_carla_bridge \
   kiapi_carla_rtsp_stream.launch.xml mux_mode:=listen rtsp_host:=127.0.0.1

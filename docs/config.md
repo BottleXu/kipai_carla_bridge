@@ -315,7 +315,8 @@ small과 lidar를 나누는 이유: 큰 PointCloud2 `sendall`이 `/clock`·IMU�
 | `mux.publish_local_dds` | `false` | mux 토픽을 이 PC의 DDS에도 발행 |
 
 launch 인자 `mux_mode:=`, `mux_host:=`, `rtsp_url_host:=`로 위 값을 덮어쓸 수 있습니다. GUI **Connection** 탭에서
-Bridge role `Connection` + Stream direction `CARLA to Remote`(+ Remote host IP)가 이 조합을 넣습니다.
+Bridge role `Remote Connection` + Mode `client`(+ Server host IP)가 `mux_mode:=connect` 조합을 넣고,
+Mode `server`는 `mux_mode:=listen`을 넣습니다(시나리오 Case B/C — README §3).
 
 #### `mux.lidar_transport`
 
@@ -355,11 +356,11 @@ tick은 기다리지 않습니다. small 채널에서는 작은 프레임이 큰
 
 | 파라미터 | 기본값 | 설명 |
 |---|---|---|
-| `rtsp_host`, `rtsp_port`, `path_prefix` | `127.0.0.1`, `8554`, `carla` | RTSP 서버. 기본(원격→CARLA): CARLA PC MediaMTX. `mux_mode=listen`이면 보통 `127.0.0.1`(이 PC MediaMTX) |
+| `rtsp_host`, `rtsp_port`, `path_prefix` | `127.0.0.1`, `8554`, `carla` | RTSP 서버. Mode client(dial): 상대 MediaMTX. Mode server(`mux_mode=listen`): 보통 `127.0.0.1`(이 PC) |
 | `mux_enable` | `true` | sensor mux 구독 |
-| `mux_mode` | `connect` | `connect`: CARLA PC로 접속(기본). `listen`: 이 PC에서 브리지 접속을 받음 |
+| `mux_mode` | `connect` | GUI Mode `client`→`connect`(dial). Mode `server`→`listen` |
 | `mux_bind` | `0.0.0.0` | `mux_mode=listen`일 때 bind 주소 |
-| `mux_host` | `127.0.0.1` | `mux_mode=connect`일 때 브리지가 있는 CARLA PC |
+| `mux_host` | `127.0.0.1` | `mux_mode=connect`일 때 Server host(브리지/MediaMTX 쪽) |
 | `mux_port` | `8555` | small 포트 (`mux.port`와 같아야 함) |
 | `mux_lidar_port` | `8556` | lidar 포트 (`mux.lidar_port`와 같아야 함) |
 | `role_name` | `ego_vehicle` | 브리지와 같아야 함. 토픽 `/carla/<role>/<camera>/image/compressed`, frame_id `<role>/<camera>/optical` |

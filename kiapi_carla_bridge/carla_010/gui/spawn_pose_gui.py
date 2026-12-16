@@ -1582,7 +1582,7 @@ class SpawnPoseWindow(QMainWindow):
         return top
 
     def _build_connection_panel(self):
-        """Bridge role, CARLA RPC, and (when Connection) 85xx stream direction (first tab)."""
+        """Bridge role, Mode server/client, CARLA running (first tab; scenario Case A/B/C)."""
         panel = QWidget()
         pl = QVBoxLayout(panel)
         pl.setContentsMargins(10, 8, 4, 0)
@@ -1594,7 +1594,7 @@ class SpawnPoseWindow(QMainWindow):
 
         self.bridge_role_combo = DarkComboBox()
         self.bridge_role_combo.addItem('CARLA client control', 'carla_client')
-        self.bridge_role_combo.addItem('Connection', 'connection')
+        self.bridge_role_combo.addItem('Remote Connection', 'remote_connection')
         self.bridge_role_combo.setCurrentIndex(0)
         form.addRow('Bridge role', self.bridge_role_combo)
 
@@ -1603,55 +1603,97 @@ class SpawnPoseWindow(QMainWindow):
         self.connection_hint.setObjectName('key')
         form.addRow('', self.connection_hint)
 
-        self.host_edit = QLineEdit(self.args.host)
-        self.host_edit.setPlaceholderText('예: 127.0.0.1')
-        form.addRow('CARLA host', self.host_edit)
-        port_row = QHBoxLayout()
-        self.port_edit = QLineEdit(str(self.args.port))
-        self.port_edit.setFixedWidth(80)
-        port_row.addWidget(self.port_edit)
-        btn_connect = QPushButton('Connect')
-        btn_connect.setObjectName('primary')
-        btn_connect.clicked.connect(self.connect)
-        port_row.addWidget(btn_connect)
-        port_row.addStretch(1)
-        form.addRow('CARLA port', port_row)
+        self.mux_mode_combo = DarkComboBox()
+        self.mux_mode_combo.addItem('server', 'server')
+        self.mux_mode_combo.addItem('client', 'client')
+        self.mux_mode_combo.setCurrentIndex(0)
+        form.addRow('Mode', self.mux_mode_combo)
 
-        self.stream_direction_combo = DarkComboBox()
-        self.stream_direction_combo.addItem('Remote to CARLA', 'remote_to_carla')
-        self.stream_direction_combo.addItem('CARLA to Remote', 'carla_to_remote')
-        self.stream_direction_combo.setCurrentIndex(0)
-        form.addRow('Stream direction', self.stream_direction_combo)
-
-        self.remote_host_edit = QLineEdit()
-        self.remote_host_edit.setPlaceholderText('예: 203.0.113.45 또는 127.0.0.1 (같은 PC)')
-        # IPv4 or localhost (empty allowed until Connect / launch).
-        self.remote_host_edit.setValidator(QRegExpValidator(
+        self.server_host_edit = QLineEdit()
+        self.server_host_edit.setPlaceholderText('예: 121.185.x.x 또는 192.168.0.10')
+        self.server_host_edit.setValidator(QRegExpValidator(
             QRegExp(
                 r'^$|^localhost$|^((25[0-5]|2[0-4]\d|[01]?\d\d?)\.){3}'
                 r'(25[0-5]|2[0-4]\d|[01]?\d\d?)$'),
-            self.remote_host_edit))
-        form.addRow('Remote host IP', self.remote_host_edit)
+            self.server_host_edit))
+        form.addRow('Server host IP', self.server_host_edit)
 
-        self.bridge_role_combo.currentIndexChanged.connect(self._on_bridge_role_changed)
-        self.stream_direction_combo.currentIndexChanged.connect(self._on_stream_direction_changed)
+        self.carla_running_combo = DarkComboBox()
+        self.carla_running_combo.addItem('Y', 'Y')
+        self.carla_running_combo.addItem('N', 'N')
+        self.carla_running_combo.setCurrentIndex(0)
+        form.addRow('CARLA running', self.carla_running_combo)
+
+        self.host_edit = QLineEdit(self.args.host)
+        self.host_edit.setPlaceholderText('예: 192.168.0.10 또는 127.0.0.1')
+        form.addRow('CARLA host', self.host_edit)
+        self.carla_port_row = QWidget()
+        port_row = QHBoxLayout(self.carla_port_row)
+        port_row.setContentsMargins(0, 0, 0, 0)
+        self.port_edit = QLineEdit(str(self.args.port))
+        self.port_edit.setFixedWidth(80)
+        port_row.addWidget(self.port_edit)
+        self.btn_carla_connect = QPushButton('Connect')
+        self.btn_carla_connect.setObjectName('primary')
+        self.btn_carla_connect.clicked.connect(self.connect)
+        port_row.addWidget(self.btn_carla_connect)
+        port_row.addStretch(1)
+        form.addRow('CARLA port', self.carla_port_row)
+
+        self.bridge_role_combo.currentIndexChanged.connect(self._on_connection_ui_changed)
+        self.mux_mode_combo.currentIndexChanged.connect(self._on_connection_ui_changed)
+        self.carla_running_combo.currentIndexChanged.connect(self._on_connection_ui_changed)
         pl.addWidget(box)
         pl.addStretch(1)
-        self._on_bridge_role_changed()
+        self._on_connection_ui_changed()
         return panel
 
+    @staticmethod
+    def _combo_data(combo, default=''):
+        """UserData of the current combo item, with text fallback if data is missing."""
+        data = combo.currentData()
+        if data is not None and data != '':
+            return str(data)
+        text = combo.currentText().strip()
+        by_text = {
+            'CARLA client control': 'carla_client',
+            'Remote Connection': 'remote_connection',
+            'server': 'server',
+            'client': 'client',
+            'Y': 'Y',
+            'N': 'N',
+        }
+        return by_text.get(text, default)
+
     def _bridge_role(self):
-        """'carla_client' or 'connection' from the Connection tab Bridge role combo."""
-        return self.bridge_role_combo.currentData() or 'carla_client'
+        """'carla_client' or 'remote_connection'."""
+        return self._combo_data(self.bridge_role_combo, 'carla_client')
+
+    def _bridge_role_remote(self):
+        """True when Bridge role is Remote Connection (85xx)."""
+        return self._bridge_role() == 'remote_connection'
 
     def _bridge_role_connection(self):
-        """True when Bridge role is Connection (85xx RTSP/mux stream)."""
-        return self._bridge_role() == 'connection'
+        """Alias for Remote Connection (kept for older call sites)."""
+        return self._bridge_role_remote()
 
-    def _link_carla_to_remote(self):
-        """True when Connection role + Stream direction CARLA to Remote (bridge dials out)."""
-        return (self._bridge_role_connection()
-                and self.stream_direction_combo.currentData() == 'carla_to_remote')
+    def _mux_mode(self):
+        """'server' (listen) or 'client' (dial) — this PC."""
+        return self._combo_data(self.mux_mode_combo, 'server')
+
+    def _mux_is_client(self):
+        """True when Remote Connection + Mode client (this PC dials)."""
+        return self._bridge_role_remote() and self._mux_mode() == 'client'
+
+    def _mux_is_server(self):
+        """True when Remote Connection + Mode server (this PC listens)."""
+        return self._bridge_role_remote() and self._mux_mode() == 'server'
+
+    def _carla_running(self):
+        """True when this PC runs/controls the CARLA bridge (Y), or role is client control."""
+        if not self._bridge_role_remote():
+            return True
+        return self._combo_data(self.carla_running_combo, 'Y') == 'Y'
 
     @staticmethod
     def _normalize_host(host):
@@ -1666,45 +1708,46 @@ class SpawnPoseWindow(QMainWindow):
         h = SpawnPoseWindow._normalize_host(host).lower()
         return h in ('127.0.0.1', '::1') or h.startswith('127.')
 
-    def _remote_host(self):
-        """Remote peer for CARLA to Remote; empty defaults to 127.0.0.1 for same-PC tests."""
-        value = self._normalize_host(self.remote_host_edit.text())
-        if not value and self._link_carla_to_remote():
+    def _server_host(self):
+        """Peer IP when Mode=client; empty defaults to 127.0.0.1 for same-PC tests."""
+        value = self._normalize_host(self.server_host_edit.text())
+        if not value and self._mux_is_client():
             return '127.0.0.1'
         return value
 
-    def _on_bridge_role_changed(self, *_args):
-        connection = self._bridge_role_connection()
-        if connection:
+    def _set_form_row_visible(self, field, visible):
+        field.setVisible(visible)
+        form = field.parentWidget().layout() if field.parentWidget() is not None else None
+        if isinstance(form, QFormLayout):
+            label_w = form.labelForField(field)
+            if label_w is not None:
+                label_w.setVisible(visible)
+
+    def _on_connection_ui_changed(self, *_args):
+        remote = self._bridge_role_remote()
+        client = self._mux_is_client()
+        carla_y = self._carla_running()
+        if remote:
             self.connection_hint.setText(
-                'Remote stream on ports 85xx (RTSP/mux). Prefer param wired_rtsp_broadcast.\n'
-                'CARLA to Remote: run bridge on CARLA PC; run RTSP stream (+ MediaMTX) on Remote host. '
-                'Same PC: set Remote host IP to 127.0.0.1.')
+                'Remote Connection (85xx). Mode server=open ports; client=dial Server host IP.\n'
+                'Case A (LAN default): use CARLA client control on the other PC.\n'
+                'Case B (NAT): remote=server+CARLA N; CARLA PC=client+Server host=public IP.')
         else:
-            self.connection_hint.setText('CARLA client; sensors on port 2001 (RPC port+1).')
-        form = self.stream_direction_combo.parentWidget().layout()
-        for field in (self.stream_direction_combo, self.remote_host_edit):
-            field.setVisible(connection)
-            if isinstance(form, QFormLayout):
-                label_w = form.labelForField(field)
-                if label_w is not None:
-                    label_w.setVisible(connection)
-        if connection:
+            self.connection_hint.setText(
+                'Case A: this PC dials CARLA server (2000/2001) and runs the bridge (DDS).')
+        for field in (self.mux_mode_combo, self.server_host_edit, self.carla_running_combo):
+            self._set_form_row_visible(field, remote)
+        self.server_host_edit.setEnabled(remote and client)
+        for field in (self.host_edit, self.carla_port_row):
+            self._set_form_row_visible(field, carla_y)
+        self.host_edit.setEnabled(carla_y)
+        self.port_edit.setEnabled(carla_y)
+        self.btn_carla_connect.setEnabled(carla_y)
+        # port row label follows host_edit
+        if remote:
             box = self.run_options.get('param') if hasattr(self, 'run_options') else None
             if box is not None and box.findText('wired_rtsp_broadcast') >= 0:
                 self._prefer_combo(box, 'wired_rtsp_broadcast')
-        self._on_stream_direction_changed()
-
-    def _on_stream_direction_changed(self, *_args):
-        connection = self._bridge_role_connection()
-        active = self._link_carla_to_remote()
-        self.remote_host_edit.setEnabled(active)
-        form = self.remote_host_edit.parentWidget().layout()
-        if isinstance(form, QFormLayout):
-            label_w = form.labelForField(self.remote_host_edit)
-            if label_w is not None:
-                label_w.setEnabled(active)
-                label_w.setVisible(connection)
 
     def _build_side_panel(self):
         panel = QWidget()
@@ -3142,33 +3185,46 @@ class SpawnPoseWindow(QMainWindow):
 
     def _command(self, cid):
         """Command line of a card from the current options, or None with the reason."""
-        host = self.host_edit.text().strip()
+        host = self._normalize_host(self.host_edit.text())
         port = self.port_edit.text().strip()
-        if not host or not port.isdigit():
-            return None, 'host와 port(숫자)를 입력하세요'
+        if cid == 'bridge' and self._bridge_role_remote() and not self._carla_running():
+            return None, 'CARLA running=N: 이 PC에서는 bridge를 띄우지 않습니다 (RTSP stream만)'
+        if cid == 'rtsp_stream' and not self._bridge_role_remote():
+            return None, 'Case A(CARLA client control): RTSP stream은 쓰지 않습니다. Bridge role을 Remote Connection으로'
+        if cid != 'rtsp_stream' and (not host or not port.isdigit()):
+            return None, 'CARLA host와 port(숫자)를 입력하세요'
         o = self.run_options
         q = shlex.quote
         role = self.role_name()
         launch = 'ros2 launch kiapi_carla_bridge '
         params = 'params_file:=' + q(self._selected_config_path())
         if cid == 'bridge':
-            use_rtsp = self._bridge_role_connection() or self._is_rtsp_broadcast()
-            if self._bridge_role_connection() and not self._is_rtsp_broadcast():
-                return None, 'Bridge role Connection: 실행 탭 param을 wired_rtsp_broadcast로 고르세요'
-            bridge_host = '127.0.0.1' if use_rtsp else host
+            remote = self._bridge_role_remote()
+            use_rtsp = remote or self._is_rtsp_broadcast()
+            if remote and not self._is_rtsp_broadcast():
+                return None, 'Remote Connection: 실행 탭 param을 wired_rtsp_broadcast로 고르세요'
+            if not host or not port.isdigit():
+                return None, 'CARLA host와 port(숫자)를 입력하세요'
+            # Case A: host:= CARLA host. Remote+server+Y: local CARLA → 127.0.0.1 when RTSP.
+            bridge_host = '127.0.0.1' if (use_rtsp and not self._mux_is_client()) else host
+            if use_rtsp and self._mux_is_client() and self._is_loopback_host(host):
+                bridge_host = '127.0.0.1'
             parts = [launch + 'kiapi_carla_bridge.launch.xml', params,
                      'host:=' + q(bridge_host), 'port:=' + port]
             if role:
                 parts.append('role_name:=' + q(role))
             parts += ['tracking_camera:=false', 'gui:=false'] + self._mode_args()
-            # Subscribe is a digital twin of external poses: never spawn NPC traffic.
             if o['transform'].currentText() == 'subscribe':
                 parts += ['num_vehicles:=0', 'num_walkers:=0']
             if o['from_spawn'].isChecked() and self.pose_spawn_index is not None:
                 parts.append('spawn_point_index:={}'.format(self.pose_spawn_index))
-            if use_rtsp and self._link_carla_to_remote():
-                remote = self._remote_host()
-                parts += ['mux_mode:=connect', 'mux_host:=' + q(remote), 'rtsp_url_host:=' + q(remote)]
+            if remote and self._mux_is_client():
+                server = self._server_host()
+                if not server:
+                    return None, 'Mode client: Server host IP를 입력하세요'
+                parts += ['mux_mode:=connect', 'mux_host:=' + q(server), 'rtsp_url_host:=' + q(server)]
+            elif remote and self._mux_is_server():
+                parts += ['mux_mode:=listen']
         elif cid == 'rtsp_stream':
             stream_path = bridge_config_path(o['stream_vehicle'].currentText(),
                                              o['stream_param'].currentText() or 'wireless_rtsp_stream')
@@ -3176,20 +3232,20 @@ class SpawnPoseWindow(QMainWindow):
                 return None, 'stream config가 없습니다: {}'.format(stream_path)
             parts = [launch + 'kiapi_carla_rtsp_stream.launch.xml',
                      'params_file:=' + q(stream_path)]
-            if self._link_carla_to_remote():
-                remote = self._remote_host()
-                carla_host = self._normalize_host(host)
-                # Stream listen belongs on the Remote host. Starting it on the CARLA PC while
-                # Remote host IP points elsewhere leaves cameras on the other MediaMTX.
-                if self._is_loopback_host(carla_host) and not self._is_loopback_host(remote):
-                    return None, (
-                        'CARLA to Remote: 이 GUI는 CARLA PC(localhost)입니다. '
-                        'RTSP stream은 Remote host PC({})에서 실행하세요. '
-                        '같은 PC 테스트면 Remote host IP를 127.0.0.1로 두세요'.format(remote))
-                # Stream listens; MediaMTX is local to this (remote) PC.
+            if self._mux_is_server():
+                # Remote + server + CARLA N (or Y without bridge here): listen locally.
                 parts += ['mux_mode:=listen', 'rtsp_host:=127.0.0.1']
+            elif self._mux_is_client():
+                server = self._server_host()
+                if not server:
+                    return None, 'Mode client: Server host IP를 입력하세요'
+                if self._carla_running():
+                    return None, (
+                        'Remote + client + CARLA Y: bridge가 dial 합니다. '
+                        'RTSP stream은 Mode server + CARLA N PC에서 실행하세요')
+                parts.append('host:=' + q(server))
             else:
-                parts.append('host:=' + q(self._normalize_host(host)))
+                return None, 'Remote Connection + Mode를 확인하세요'
         elif cid == 'tracking':
             parts = [launch + 'kiapi_carla_tracking_camera.launch.xml', params, 'host:=' + q(host), 'port:=' + port]
             if role:
@@ -3256,25 +3312,23 @@ class SpawnPoseWindow(QMainWindow):
                     return
                 if reply == QMessageBox.Yes:
                     self.run_options['operation'].setCurrentText('attach')
-            use_rtsp = self._bridge_role_connection() or self._is_rtsp_broadcast()
-            if cid == 'bridge' and use_rtsp:
-                if self._link_carla_to_remote():
-                    remote = self._remote_host()
-                    self.log('Connection / CARLA to Remote: mux/RTSP → {} '
-                             '(MediaMTX must run on that host with stream)'.format(remote))
-                    # Same-PC test: MediaMTX lives here too.
-                    if self._is_loopback_host(remote) and not self._ensure_mediamtx():
+            use_rtsp = self._bridge_role_remote() or self._is_rtsp_broadcast()
+            if cid == 'bridge' and use_rtsp and self._carla_running():
+                if self._mux_is_client():
+                    server = self._server_host()
+                    self.log('Remote Connection / Mode client: mux/RTSP dial → {} '
+                             '(MediaMTX must run on server with stream)'.format(server))
+                    if self._is_loopback_host(server) and not self._ensure_mediamtx():
                         return
-                else:
+                elif self._mux_is_server():
                     if not self._ensure_mediamtx():
                         return
-                    self.log('Connection / Remote to CARLA: RTSP/mux listen '
+                    self.log('Remote Connection / Mode server: RTSP/mux listen '
                              '(host:=127.0.0.1, MediaMTX :8554)')
-            # CARLA to Remote: stream listens and pulls RTSP from local MediaMTX.
-            if cid == 'rtsp_stream' and self._link_carla_to_remote():
+            if cid == 'rtsp_stream' and self._mux_is_server():
                 if not self._ensure_mediamtx():
                     return
-                self.log('stream listen (CARLA to Remote): MediaMTX :8554 + mux listen')
+                self.log('RTSP stream / Mode server: MediaMTX :8554 + mux listen')
             command, error = self._command(cid)
             if command is None:
                 self.log('{}: {}'.format(title, error), 'warn')

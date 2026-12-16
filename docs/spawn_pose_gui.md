@@ -75,13 +75,15 @@ GUI 창을 닫아도 브리지는 계속 돌아갑니다. 명령줄 옵션(`--ho
 
 탭 순서: **Connection** (첫 탭) → 스폰 포즈 → 실행 → 시간·날씨 → 트래픽.
 
-- **Connection** (먼저 Bridge role):
-  - `CARLA client control`(기본): CARLA 클라이언트, 센서 **port 2001**. CARLA host/port → Connect.
-  - `Connection`: 원격 스트림 **85xx** (RTSP/mux). 실행 탭 param은 `wired_rtsp_broadcast` 권장.
-    - Stream direction `Remote to CARLA`(기본): 원격이 CARLA로 dial. MediaMTX on CARLA.
-    - `CARLA to Remote`: 브리지가 Remote host IP로 dial. **RTSP stream(+ MediaMTX)은 Remote host PC에서**
-      실행. CARLA host가 localhost인데 Remote host가 다른 IP면 CARLA GUI의 stream 카드는 거부됨.
-      같은 PC 테스트면 Remote host IP를 `127.0.0.1`로.
+- **Connection** (시나리오 Case A/B/C — README §3):
+  - Bridge role `CARLA client control`(기본, Case A): 이 PC가 CARLA 서버에 **2000/2001**로 붙고 bridge(DDS).
+    Mode / Server host / CARLA running 숨김(항상 Y). CARLA host/port → Connect.
+  - Bridge role `Remote Connection`(Case B/C, **85xx**): Mode·CARLA running 표시. param은
+    `wired_rtsp_broadcast` 권장.
+    - **Mode `server`**: 이 PC가 listen (MediaMTX 로컬). CARLA Y → bridge listen; CARLA N → RTSP stream listen.
+    - **Mode `client`**: **Server host IP**로 dial. CARLA Y → bridge dial; CARLA N → RTSP stream dial.
+    - Case B(NAT): 원격=server+N, CARLA PC=client+Y+Server host=공인 IP.
+    - Case C(LAN 85xx): CARLA=server+Y, 다른 PC=client+N+Server host=CARLA IP.
 - **지도 조작**: 왼쪽 클릭은 아래 "지도 클릭" 동작, 오른쪽(또는 가운데) 드래그는 이동, 휠은 커서 위치
   중심 확대입니다. 상단 `전체 보기`, `EGO로 이동`과 `EGO 따라가기` 토글로 시점을 바꿉니다.
 - **HD 맵**: `지도 레이어`의 `HD 맵` 콤보박스에서 `maps/` 아래 SHP 폴더(국토지리정보원 정밀도로지도
