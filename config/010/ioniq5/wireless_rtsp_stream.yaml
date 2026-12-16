@@ -11,11 +11,14 @@
 # Select with: ros2 launch kiapi_carla_bridge kiapi_carla_rtsp_stream.launch.xml vehicle:=ioniq5 network:=wireless_rtsp_stream
 /**:
   ros__parameters:
-    # CARLA PC (MediaMTX and the bridge's sensor mux)
+    # CARLA PC (MediaMTX and the bridge's sensor mux). mux_mode=listen: this PC accepts the bridge
+    # (MediaMTX on this PC, rtsp_host 127.0.0.1); mux_mode=connect: dial mux_host (default).
     rtsp_host: "192.168.13.45"
     rtsp_port: 8554
     path_prefix: "carla"
     mux_enable: true
+    mux_mode: connect         # connect: dial CARLA PC; listen: accept bridge (bind mux_bind)
+    mux_bind: "0.0.0.0"
     mux_host: "192.168.13.45"
     mux_port: 8555
     mux_lidar_port: 8556

@@ -2,6 +2,28 @@
 Changelog for package kiapi_carla_bridge
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+1.3.0 (2026-12-16)
+------------------
+* RTSP / sensor mux TCP connection direction (NAT-friendly reverse dial):
+
+  * Bridge (producer): ``mux.mode`` ``listen`` (default, remote dials in) or ``connect``
+    (bridge dials ``mux.host``). Frame roles unchanged; only who initiates TCP changes.
+  * Stream (consumer): ``mux_mode`` ``connect`` (default) or ``listen`` (``mux_bind``).
+  * ``mux.mode=connect``: set ``mux.host`` and usually ``rtsp.url_host`` to the remote PC
+    (MediaMTX runs on the remote). Launch overrides: ``mux_mode``, ``mux_host``,
+    ``rtsp_url_host``; stream: ``mux_mode``, ``mux_bind``, optional ``rtsp_host``.
+
+* Spawn pose GUI: first tab **Connection** — CARLA ``host``/``port``/connect moved from the
+  top bar; remote-link radios ``원격 → CARLA`` (default) and ``CARLA → 원격`` (remote PC host).
+  Bridge / RTSP stream run cards pass the matching launch args; MediaMTX auto-start skipped
+  when dialing out (MediaMTX expected on the remote).
+
+* Config comments: ``wired_rtsp_broadcast.yaml`` ``mux.mode`` / ``mux.host``;
+  ``wireless_rtsp_stream.yaml`` ``mux_mode`` / ``mux_bind``.
+* Docs: README 3.b direction note; ``docs/config.md`` mux/stream params;
+  ``docs/spawn_pose_gui.md`` Connection tab.
+* Tests: producer ``connect`` + consumer ``listen`` downlink/uplink round-trip.
+
 1.2.1 (2026-12-15)
 ------------------
 * Sensor mux dual TCP channels so large LiDAR frames do not stall small topics on Wi‑Fi:

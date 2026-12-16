@@ -166,6 +166,10 @@ RTSP 모드는 브리지를 CARLA와 같은 PC에서 돌려 **2001을 loopback**
 | **broadcast** | `ioniq5/wired_rtsp_broadcast` | CARLA PC (`host`가 로컬이 아니면 오류) | RGB → H.264 RTSP(**8554**); small mux(**8555**: IMU/GNSS/TF/`/clock`/… + control); lidar mux(**8556**, `mux.lidar_transport` raw/zstd/draco) |
 | **stream** | `ioniq5/wireless_rtsp_stream` | 원격 PC (`carla_rtsp_stream_010`) | RTSP/mux 구독 → 로컬 DDS(CompressedPointCloud2는 PointCloud2로 decode); control → small mux |
 
+TCP 개시 방향(기본 **원격 → CARLA**): 브리지 `mux.mode=listen`, stream `mux_mode=connect`, MediaMTX는 CARLA PC.
+**CARLA → 원격**(사설 IP CARLA / 공인 원격): 브리지 `mux.mode=connect` + `mux.host`·`rtsp.url_host`=원격,
+stream `mux_mode=listen`, MediaMTX는 원격 PC. GUI **Connection** 탭에서 고릅니다.
+
 원격에는 8554/8555/8556만 열고 2001은 막아도 됩니다. LiDAR 압축은
 `sudo apt install ros-humble-point-cloud-transport-py ros-humble-zstd-point-cloud-transport ros-humble-draco-point-cloud-transport`
 (또는 `ros-humble-point-cloud-transport-plugins`).

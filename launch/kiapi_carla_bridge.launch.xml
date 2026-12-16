@@ -38,6 +38,10 @@
   <arg name="num_vehicles" default="" description="Number of NPC vehicles"/>
   <arg name="num_walkers" default="" description="Number of NPC walkers"/>
   <arg name="enable_control" default="" description="Apply vehicle_control_cmd to CARLA"/>
+  <!-- RTSP/mux remote link: mux.mode listen (remote dials) | connect (bridge dials mux_host). -->
+  <arg name="mux_mode" default="" description="mux.mode: listen | connect"/>
+  <arg name="mux_host" default="" description="mux.host: remote PC when mux.mode=connect"/>
+  <arg name="rtsp_url_host" default="" description="rtsp.url_host: MediaMTX the bridge publishes to"/>
 
   <!-- The server has one spectator, which belongs to the host. -->
   <arg name="tracking_camera" default="$(eval '&quot;false&quot; if &quot;$(var guest)&quot; == &quot;true&quot; else &quot;true&quot;')"
@@ -67,6 +71,9 @@
     <param name="$(eval '&quot;mode.subscribe.select&quot; if &quot;$(var subscribe_source)&quot; else &quot;unset.mode.subscribe.select&quot;')" value="$(var subscribe_source)"/>
     <param name="$(eval '&quot;mode.attach.sensors&quot; if &quot;$(var attach_sensors)&quot; else &quot;unset.mode.attach.sensors&quot;')" value="$(var attach_sensors)"/>
     <param name="$(eval '&quot;mode.subscribe.teleop.vehicle_id&quot; if &quot;$(var vehicle_id)&quot; else &quot;unset.mode.subscribe.teleop.vehicle_id&quot;')" value="$(var vehicle_id)"/>
+    <param name="$(eval '&quot;mux.mode&quot; if &quot;$(var mux_mode)&quot; else &quot;unset.mux.mode&quot;')" value="$(var mux_mode)"/>
+    <param name="$(eval '&quot;mux.host&quot; if &quot;$(var mux_host)&quot; else &quot;unset.mux.host&quot;')" value="$(var mux_host)"/>
+    <param name="$(eval '&quot;rtsp.url_host&quot; if &quot;$(var rtsp_url_host)&quot; else &quot;unset.rtsp.url_host&quot;')" value="$(var rtsp_url_host)"/>
     <!-- A guest never touches the host's tick, world settings, map or NPC traffic, whatever the
          config and the arguments above say. -->
     <param name="$(eval '&quot;mode.operation&quot; if &quot;$(var guest)&quot; == &quot;true&quot; else &quot;unset.guest.operation&quot;')" value="guest"/>

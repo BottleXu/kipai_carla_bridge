@@ -135,6 +135,8 @@
       key_int: 10             # frames between IDR frames (a receiver starts within key_int frames)
     mux:
       enable: true            # non-camera topics -> TCP sensor mux for carla_rtsp_stream_010
+      mode: listen            # listen: remote connects here (default); connect: bridge dials mux.host
+      host: ""                # remote PC IP when mode=connect (also set rtsp.url_host to that MediaMTX)
       bind: "0.0.0.0"
       port: 8555              # small: clock/tf/imu/gnss/odom/status/CameraInfo + control uplink
       lidar_port: 8556        # PointCloud2 (or CompressedPointCloud2)

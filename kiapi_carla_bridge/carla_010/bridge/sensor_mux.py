@@ -11,8 +11,11 @@ DualMuxServer / DualMuxClient use two ports: small (clock/tf/imu/gnss/odom/contr
 (PointCloud2 or CompressedPointCloud2). Cameras stay on RTSP. Latched frames (/tf_static) are kept
 and sent first to every new small-channel client. Downlink queues keep only the latest frame per
 non-latched topic, and still drop from the head when over max_queue_bytes. On a single channel,
-small frames use a high-priority queue. The tick never waits on the network. No carla import: used
-by the remote node too.
+small frames use a high-priority queue. The tick never waits on the network.
+
+TCP direction is independent of frame roles: MuxServer (producer) defaults to listen but can
+connect out (mode='connect', host=...); MuxClient (consumer) defaults to connect but can listen
+(mode='listen', bind=...). No carla import: used by the remote node too.
 """
 
 import collections
@@ -227,22 +230,41 @@ class _ClientLink:
         self.server.remove(self)
 
 
-class MuxServer:
+def _normalize_mux_mode(mode):
+    value = str(mode or 'listen').strip().lower()
+    if value not in ('listen', 'connect'):
+        raise ValueError("mux mode must be 'listen' or 'connect', got {!r}".format(mode))
+    return value
 
-    def __init__(self, bind, port, logger, max_queue_bytes=64 * 1024 * 1024, name=''):
+
+class MuxServer:
+    """Producer: downlink send + uplink subscribe. mode=listen (default) or connect to host."""
+
+    def __init__(self, bind, port, logger, max_queue_bytes=64 * 1024 * 1024, name='',
+                 mode='listen', host='', retry_seconds=2.0):
         self.bind = bind
         self.port = int(port)
         self.logger = logger
         self.max_queue_bytes = max_queue_bytes
         self.name = name or 'mux'
+        self.mode = _normalize_mux_mode(mode)
+        self.host = str(host or '').strip()
+        self.retry_seconds = float(retry_seconds)
+        if self.mode == 'connect' and not self.host:
+            raise ValueError('mux mode connect needs host')
         self._lock = threading.Lock()
         self._clients = []
         self._latched = {}
         self._handlers = {}
         self._sock = None
         self._stop = threading.Event()
+        self._fail_log = _Throttle()
 
     def start(self):
+        if self.mode == 'connect':
+            threading.Thread(target=self._connect_loop, daemon=True).start()
+            self.logger.info('sensor mux[{}] connecting to {}:{}'.format(self.name, self.host, self.port))
+            return
         self._sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         self._sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         self._sock.bind((self.bind, self.port))
@@ -250,27 +272,53 @@ class MuxServer:
         threading.Thread(target=self._accept_loop, daemon=True).start()
         self.logger.info('sensor mux[{}] listening on {}:{}'.format(self.name, self.bind, self.port))
 
+    def _attach(self, sock, address):
+        _tune(sock)
+        link = _ClientLink(self, sock, address)
+        with self._lock:
+            self._clients.append(link)
+            latched = list(self._latched.items())
+        for topic, frame in latched:
+            link.enqueue(topic, frame, latched=True)
+        self.logger.info('sensor mux[{}]: client {}:{} connected'.format(self.name, *address[:2]))
+
     def _accept_loop(self):
         while not self._stop.is_set():
             try:
                 sock, address = self._sock.accept()
             except OSError:
                 return
-            _tune(sock)
-            link = _ClientLink(self, sock, address)
-            with self._lock:
-                self._clients.append(link)
-                latched = list(self._latched.items())
-            for topic, frame in latched:
-                link.enqueue(topic, frame, latched=True)
-            self.logger.info('sensor mux[{}]: client {}:{} connected'.format(self.name, *address))
+            self._attach(sock, address)
+
+    def _connect_loop(self):
+        while not self._stop.is_set():
+            try:
+                sock = socket.create_connection((self.host, self.port), timeout=5.0)
+                sock.settimeout(None)
+            except OSError as e:
+                if self._fail_log.ready():
+                    self.logger.warn('sensor mux[{}] {}:{}: {}; retrying every {:.0f}s'.format(
+                        self.name, self.host, self.port, e, self.retry_seconds))
+                self._stop.wait(self.retry_seconds)
+                continue
+            address = sock.getpeername()
+            self._attach(sock, address)
+            # Wait until this outbound link drops, then reconnect.
+            while not self._stop.is_set():
+                with self._lock:
+                    alive = any(link.address == address and not link._closed for link in self._clients)
+                if not alive:
+                    break
+                self._stop.wait(0.2)
+            if not self._stop.is_set():
+                self._stop.wait(self.retry_seconds)
 
     def remove(self, link):
         with self._lock:
             if link not in self._clients:
                 return
             self._clients.remove(link)
-        self.logger.info('sensor mux[{}]: client {}:{} disconnected'.format(self.name, *link.address))
+        self.logger.info('sensor mux[{}]: client {}:{} disconnected'.format(self.name, *link.address[:2]))
 
     def has_clients(self):
         with self._lock:
@@ -344,21 +392,22 @@ class RoutedPublisher:
 
 
 class MuxClient:
-    """Connects to a MuxServer, reconnects every retry_seconds, and calls on_frame for every downlink frame.
+    """Consumer: downlink on_frame + uplink send. mode=connect (default) or listen on bind."""
 
-    TCP reads stay on a dedicated thread; on_frame runs on a publisher thread so a slow DDS publish
-    (large PointCloud2) does not stall draining the socket. Non-latched topics keep only the latest
-    queued frame per topic.
-    """
-
-    def __init__(self, host, port, logger, on_frame, retry_seconds=2.0, max_pending=64):
+    def __init__(self, host, port, logger, on_frame, retry_seconds=2.0, max_pending=64,
+                 mode='connect', bind='0.0.0.0'):
         self.host = host
         self.port = int(port)
         self.logger = logger
         self.on_frame = on_frame
         self.retry_seconds = retry_seconds
         self.max_pending = max_pending
+        self.mode = _normalize_mux_mode(mode)
+        if self.mode == 'connect' and not str(host or '').strip():
+            raise ValueError('mux mode connect needs host')
+        self.bind = str(bind or '0.0.0.0')
         self._sock = None
+        self._listen_sock = None
         self._send_lock = threading.Lock()
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._run, daemon=True)
@@ -400,7 +449,22 @@ class MuxClient:
             except Exception as e:  # pylint: disable=broad-except
                 self.logger.warn('sensor mux on_frame: {}'.format(e), throttle_duration_sec=10.0)
 
-    def _run(self):
+    def _serve_sock(self, sock, peer):
+        self.logger.info('sensor mux: linked with {}:{}'.format(*peer[:2]))
+        with self._send_lock:
+            self._sock = sock
+        try:
+            while not self._stop.is_set():
+                self._enqueue_downlink(*read_frame(sock))
+        except (OSError, ConnectionError, ValueError, struct.error) as e:
+            if not self._stop.is_set():
+                self.logger.warn('sensor mux: disconnected ({})'.format(e))
+        finally:
+            with self._send_lock:
+                self._sock = None
+            sock.close()
+
+    def _run_connect(self):
         while not self._stop.is_set():
             try:
                 sock = socket.create_connection((self.host, self.port), timeout=5.0)
@@ -412,20 +476,28 @@ class MuxClient:
                         self.host, self.port, e, self.retry_seconds))
                 self._stop.wait(self.retry_seconds)
                 continue
-            self.logger.info('sensor mux: connected to {}:{}'.format(self.host, self.port))
-            with self._send_lock:
-                self._sock = sock
-            try:
-                while not self._stop.is_set():
-                    self._enqueue_downlink(*read_frame(sock))
-            except (OSError, ConnectionError, ValueError, struct.error) as e:
-                if not self._stop.is_set():
-                    self.logger.warn('sensor mux: disconnected ({})'.format(e))
-            finally:
-                with self._send_lock:
-                    self._sock = None
-                sock.close()
+            self._serve_sock(sock, (self.host, self.port))
             self._stop.wait(self.retry_seconds)
+
+    def _run_listen(self):
+        self._listen_sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        self._listen_sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        self._listen_sock.bind((self.bind, self.port))
+        self._listen_sock.listen(1)
+        self.logger.info('sensor mux listening on {}:{}'.format(self.bind, self.port))
+        while not self._stop.is_set():
+            try:
+                sock, address = self._listen_sock.accept()
+            except OSError:
+                return
+            _tune(sock)
+            self._serve_sock(sock, address)
+
+    def _run(self):
+        if self.mode == 'listen':
+            self._run_listen()
+        else:
+            self._run_connect()
 
     def send(self, type_str, topic, payload):
         """Uplink one frame; dropped while disconnected."""
@@ -443,6 +515,15 @@ class MuxClient:
         self._stop.set()
         with self._pending_cond:
             self._pending_cond.notify_all()
+        if self._listen_sock is not None:
+            try:
+                self._listen_sock.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+            try:
+                self._listen_sock.close()
+            except OSError:
+                pass
         with self._send_lock:
             sock = self._sock
         if sock is not None:
@@ -459,9 +540,12 @@ class MuxClient:
 class DualMuxServer:
     """Two MuxServers: small (everything except LiDAR) and lidar (PointCloud2 / compressed)."""
 
-    def __init__(self, bind, small_port, lidar_port, logger, max_queue_bytes=64 * 1024 * 1024):
-        self.small = MuxServer(bind, small_port, logger, max_queue_bytes=max_queue_bytes, name='small')
-        self.lidar = MuxServer(bind, lidar_port, logger, max_queue_bytes=max_queue_bytes, name='lidar')
+    def __init__(self, bind, small_port, lidar_port, logger, max_queue_bytes=64 * 1024 * 1024,
+                 mode='listen', host='', retry_seconds=2.0):
+        self.small = MuxServer(bind, small_port, logger, max_queue_bytes=max_queue_bytes, name='small',
+                               mode=mode, host=host, retry_seconds=retry_seconds)
+        self.lidar = MuxServer(bind, lidar_port, logger, max_queue_bytes=max_queue_bytes, name='lidar',
+                               mode=mode, host=host, retry_seconds=retry_seconds)
 
     def start(self):
         self.small.start()
@@ -484,14 +568,14 @@ class DualMuxServer:
 
 
 class DualMuxClient:
-    """Connects to DualMuxServer small+lidar ports; uplink send() uses the small channel."""
+    """Consumer for DualMuxServer small+lidar; uplink send() uses the small channel."""
 
     def __init__(self, host, small_port, lidar_port, logger, on_frame, retry_seconds=2.0,
-                 max_pending=64):
+                 max_pending=64, mode='connect', bind='0.0.0.0'):
         self.small = MuxClient(host, small_port, logger, on_frame, retry_seconds=retry_seconds,
-                               max_pending=max_pending)
+                               max_pending=max_pending, mode=mode, bind=bind)
         self.lidar = MuxClient(host, lidar_port, logger, on_frame, retry_seconds=retry_seconds,
-                               max_pending=max_pending)
+                               max_pending=max_pending, mode=mode, bind=bind)
 
     def start(self):
         self.small.start()

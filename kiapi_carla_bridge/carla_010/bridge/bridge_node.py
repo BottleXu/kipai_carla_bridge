@@ -98,12 +98,19 @@ class CarlaSimpleBridge(Node):
         self.mux_lidar_port = int(self._param('mux.lidar_port', 8556))
         self.mux_lidar_transport = str(self._param('mux.lidar_transport', 'zstd') or 'zstd')
         self.mux_publish_local_dds = to_bool(self._param('mux.publish_local_dds', False))
+        self.mux_mode = str(self._param('mux.mode', 'listen') or 'listen').strip().lower()
+        self.mux_host = str(self._param('mux.host', '') or '').strip()
         self.mux = None
         if self.mux_enable:
             from kiapi_carla_bridge.carla_010.bridge import point_cloud_codec
             self.mux_lidar_transport = point_cloud_codec.require_transport(self.mux_lidar_transport)
+            if self.mux_mode not in ('listen', 'connect'):
+                raise ValueError("mux.mode must be 'listen' or 'connect', got {!r}".format(self.mux_mode))
+            if self.mux_mode == 'connect' and not self.mux_host:
+                raise ValueError('mux.mode connect needs mux.host (remote PC)')
             self.mux = sensor_mux.DualMuxServer(
-                self.mux_bind, self.mux_port, self.mux_lidar_port, self.get_logger())
+                self.mux_bind, self.mux_port, self.mux_lidar_port, self.get_logger(),
+                mode=self.mux_mode, host=self.mux_host)
 
         self.topic_prefix = '/carla/' + self.role_name
 
@@ -195,9 +202,14 @@ class CarlaSimpleBridge(Node):
                 raise RuntimeError('rtsp.enable: GStreamer elements missing: {} (install gstreamer1.0-plugins-'
                                    'base/good/bad/ugly, gstreamer1.0-rtsp, python3-gi)'.format(', '.join(missing)))
         if self.mux is not None:
-            self.get_logger().info(
-                'sensor mux small=:{} lidar=:{} transport={}'.format(
-                    self.mux_port, self.mux_lidar_port, self.mux_lidar_transport))
+            if self.mux_mode == 'connect':
+                self.get_logger().info(
+                    'sensor mux mode=connect host={} small=:{} lidar=:{} transport={}'.format(
+                        self.mux_host, self.mux_port, self.mux_lidar_port, self.mux_lidar_transport))
+            else:
+                self.get_logger().info(
+                    'sensor mux mode=listen small=:{} lidar=:{} transport={}'.format(
+                        self.mux_port, self.mux_lidar_port, self.mux_lidar_transport))
             self.mux.start()
 
     def _map_projector_info_path(self):

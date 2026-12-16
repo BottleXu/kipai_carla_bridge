@@ -1524,6 +1524,7 @@ class SpawnPoseWindow(QMainWindow):
         cl.setContentsMargins(10, 10, 10, 10)
         cl.addLayout(self._build_top_bar())
         self.tabs = QTabWidget()
+        self.tabs.addTab(self._build_connection_panel(), 'Connection')
         self.tabs.addTab(self._build_side_panel(), '스폰 포즈')
         self.tabs.addTab(self._build_run_panel(), '실행')
         self.tabs.addTab(self._build_weather_panel(), '시간·날씨')
@@ -1571,23 +1572,6 @@ class SpawnPoseWindow(QMainWindow):
         self.conn_label = QLabel()
         top.addWidget(self.conn_label)
         top.addStretch(1)
-        key = QLabel('host')
-        key.setObjectName('key')
-        top.addWidget(key)
-        self.host_edit = QLineEdit(self.args.host)
-        self.host_edit.setFixedWidth(140)
-        top.addWidget(self.host_edit)
-        key = QLabel('port')
-        key.setObjectName('key')
-        top.addWidget(key)
-        self.port_edit = QLineEdit(str(self.args.port))
-        self.port_edit.setFixedWidth(64)
-        top.addWidget(self.port_edit)
-        btn_connect = QPushButton('연결')
-        btn_connect.setObjectName('primary')
-        btn_connect.clicked.connect(self.connect)
-        top.addWidget(btn_connect)
-        top.addSpacing(12)
         btn_fit = QPushButton('전체 보기')
         btn_fit.clicked.connect(self.fit_view)
         top.addWidget(btn_fit)
@@ -1595,6 +1579,70 @@ class SpawnPoseWindow(QMainWindow):
         self.btn_center.clicked.connect(self.center_on_ego)
         top.addWidget(self.btn_center)
         return top
+
+    def _build_connection_panel(self):
+        """CARLA RPC host/port and RTSP/mux remote-link direction (first tab)."""
+        panel = QWidget()
+        pl = QVBoxLayout(panel)
+        pl.setContentsMargins(10, 8, 4, 0)
+        pl.setSpacing(10)
+
+        carla = QGroupBox('CARLA 서버')
+        form = QFormLayout(carla)
+        form.setSpacing(6)
+        self.host_edit = QLineEdit(self.args.host)
+        self.host_edit.setPlaceholderText('예: 127.0.0.1')
+        form.addRow('host', self.host_edit)
+        self.port_edit = QLineEdit(str(self.args.port))
+        self.port_edit.setFixedWidth(80)
+        form.addRow('port', self.port_edit)
+        btn_connect = QPushButton('연결')
+        btn_connect.setObjectName('primary')
+        btn_connect.clicked.connect(self.connect)
+        form.addRow('', btn_connect)
+        pl.addWidget(carla)
+
+        link = QGroupBox('원격 링크 (RTSP / sensor mux)')
+        ll = QVBoxLayout(link)
+        ll.setSpacing(6)
+        hint = QLabel(
+            '기본: 원격 PC가 CARLA PC로 접속합니다.\n'
+            'CARLA → 원격: 사설 IP CARLA PC가 공인/고정 IP 장비로 접속합니다 '
+            '(MediaMTX는 원격 PC).')
+        hint.setWordWrap(True)
+        hint.setObjectName('key')
+        ll.addWidget(hint)
+        self.link_direction_group = QButtonGroup(self)
+        self.link_remote_to_carla = QRadioButton('원격 → CARLA (기본)')
+        self.link_carla_to_remote = QRadioButton('CARLA → 원격')
+        self.link_remote_to_carla.setChecked(True)
+        self.link_direction_group.addButton(self.link_remote_to_carla, 0)
+        self.link_direction_group.addButton(self.link_carla_to_remote, 1)
+        ll.addWidget(self.link_remote_to_carla)
+        ll.addWidget(self.link_carla_to_remote)
+        remote_row = QHBoxLayout()
+        remote_key = QLabel('원격 PC host')
+        remote_key.setObjectName('key')
+        remote_row.addWidget(remote_key)
+        self.remote_host_edit = QLineEdit()
+        self.remote_host_edit.setPlaceholderText('공인/고정 IP')
+        self.remote_host_edit.setEnabled(False)
+        remote_row.addWidget(self.remote_host_edit, 1)
+        ll.addLayout(remote_row)
+        self.link_carla_to_remote.toggled.connect(self._on_link_direction_changed)
+        pl.addWidget(link)
+        pl.addStretch(1)
+        return panel
+
+    def _on_link_direction_changed(self, carla_to_remote):
+        self.remote_host_edit.setEnabled(bool(carla_to_remote))
+
+    def _link_carla_to_remote(self):
+        """True when Connection tab selects CARLA → remote (bridge dials out)."""
+        return self.link_carla_to_remote.isChecked()
+
+    def _remote_host(self):
+        return self.remote_host_edit.text().strip()
 
     def _build_side_panel(self):
         panel = QWidget()
@@ -3053,13 +3101,23 @@ class SpawnPoseWindow(QMainWindow):
                 parts += ['num_vehicles:=0', 'num_walkers:=0']
             if o['from_spawn'].isChecked() and self.pose_spawn_index is not None:
                 parts.append('spawn_point_index:={}'.format(self.pose_spawn_index))
+            if self._is_rtsp_broadcast() and self._link_carla_to_remote():
+                remote = self._remote_host()
+                if not remote:
+                    return None, 'Connection 탭에서 원격 PC host를 입력하세요 (CARLA → 원격)'
+                parts += ['mux_mode:=connect', 'mux_host:=' + q(remote), 'rtsp_url_host:=' + q(remote)]
         elif cid == 'rtsp_stream':
             stream_path = bridge_config_path(o['stream_vehicle'].currentText(),
                                              o['stream_param'].currentText() or 'wireless_rtsp_stream')
             if not os.path.isfile(stream_path):
                 return None, 'stream config가 없습니다: {}'.format(stream_path)
             parts = [launch + 'kiapi_carla_rtsp_stream.launch.xml',
-                     'params_file:=' + q(stream_path), 'host:=' + q(host)]
+                     'params_file:=' + q(stream_path)]
+            if self._link_carla_to_remote():
+                # Stream listens; MediaMTX is local to the remote PC.
+                parts += ['mux_mode:=listen', 'rtsp_host:=127.0.0.1']
+            else:
+                parts.append('host:=' + q(host))
         elif cid == 'tracking':
             parts = [launch + 'kiapi_carla_tracking_camera.launch.xml', params, 'host:=' + q(host), 'port:=' + port]
             if role:
@@ -3127,10 +3185,18 @@ class SpawnPoseWindow(QMainWindow):
                 if reply == QMessageBox.Yes:
                     self.run_options['operation'].setCurrentText('attach')
             if cid == 'bridge' and self._is_rtsp_broadcast():
-                if not self._ensure_mediamtx():
-                    return
-                self.log('broadcast: RTSP/mux 송출, vehicle_control_cmd는 mux로 수신 '
-                         '(host:=127.0.0.1, MediaMTX :8554)')
+                if self._link_carla_to_remote():
+                    remote = self._remote_host()
+                    if not remote:
+                        self.log('Connection 탭에서 원격 PC host를 입력하세요 (CARLA → 원격)', 'warn')
+                        return
+                    self.log('broadcast CARLA→원격: mux/RTSP를 {}로 접속 '
+                             '(MediaMTX는 원격 PC에서 기동)'.format(remote))
+                else:
+                    if not self._ensure_mediamtx():
+                        return
+                    self.log('broadcast: RTSP/mux 송출, vehicle_control_cmd는 mux로 수신 '
+                             '(host:=127.0.0.1, MediaMTX :8554)')
             command, error = self._command(cid)
             if command is None:
                 self.log('{}: {}'.format(title, error), 'warn')
