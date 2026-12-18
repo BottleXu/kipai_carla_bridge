@@ -4,7 +4,7 @@
 #   sensor mux <mux_host>:8555 (small)     -> IMU, GNSS, CameraInfo, /tf, /tf_static, /clock, odometry
 #   sensor mux <mux_host>:8556 (lidar)     -> PointCloud2 (CompressedPointCloud2 is decoded here)
 #   control_topic                          -> vehicle_control_cmd of the bridge (over the small mux)
-# Link budget: 7 x ~4 Mbit/s H.264 + LiDAR (raw ~220 Mbit/s; zstd/draco much less) + small topics.
+# Link budget: 8 x ~4 Mbit/s H.264 + LiDAR (raw ~220 Mbit/s; zstd/draco much less) + small topics.
 # Docker: scripts/docker_run_compose.sh run ros2 launch kiapi_carla_bridge \
 #   kiapi_carla_rtsp_stream.launch.xml host:=<CARLA_PC_IP>
 # Local colcon: scripts/run_rtsp_stream.sh host:=<CARLA_PC_IP>
@@ -26,7 +26,7 @@
     # Must match role_name and the RGB camera names of wired_rtsp_broadcast.yaml
     role_name: "ego_vehicle"
     cameras: ["rgb_front", "rgb_cross_left", "rgb_front_wide", "rgb_cross_right",
-              "rgb_rear_left", "rgb_rear_right", "rgb_front_tele"]
+              "rgb_rear_left", "rgb_rear_right", "rgb_front_tele", "rgb_chase"]
     jpeg_quality: 80
 
     # Local vehicle_control_cmd forwarded to the bridge; "" disables

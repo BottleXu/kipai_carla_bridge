@@ -151,7 +151,7 @@ GUI **Connection** 탭:
 |---|---|---|
 | **Bridge role** | **CARLA client control** / **Remote Connection** | Case A vs 85xx |
 | **Mode** | **server** / **client** | Remote Connection만. 이 PC 기준 listen / dial |
-| **Server host IP** | Mode=client일 때 | dial 대상 (공인 또는 CARLA LAN IP) |
+| **CARLA client IP** / **Server host IP** | Mode=client일 때 | CARLA N→CARLA client LAN IP; CARLA Y→원격 공인 IP |
 | **CARLA running** | **Y** / **N** | 이 PC에서 bridge를 띄울지. N이면 bridge 거부·stream만 |
 
 ### Case A — 기본 (같은 LAN): CARLA client control
@@ -167,19 +167,19 @@ GUI **Connection** 탭:
 
 CARLA `192.168.x.x` → 원격 공인 IP는 가능, 반대 inbound 불가. **원격=server, CARLA=client.**
 
-| PC | Bridge role | Mode | Server host IP | CARLA running | 실행 |
+| PC | Bridge role | Mode | dial IP | CARLA running | 실행 |
 |---|---|---|---|---|---|
 | **원격** | Remote Connection | **server** | — | **N** | MediaMTX + **RTSP stream** (listen) |
-| **CARLA** | Remote Connection | **client** | 원격 공인 IP | **Y** | **bridge** dial → 원격 85xx |
+| **CARLA** | Remote Connection | **client** | Server host=원격 공인 IP | **Y** | **bridge** dial → 원격 85xx |
 
 ### Case C — 같은 LAN + 85xx (2001 부담 시): Remote Connection
 
 양방향 가능. 권장: CARLA PC=server, 다른 PC=client.
 
-| PC | Bridge role | Mode | Server host IP | CARLA running | 실행 |
+| PC | Bridge role | Mode | dial IP | CARLA running | 실행 |
 |---|---|---|---|---|---|
 | **CARLA** | Remote Connection | **server** | — | **Y** | MediaMTX + **bridge** (listen) |
-| **다른 PC** | Remote Connection | **client** | CARLA LAN IP | **N** | **RTSP stream** (dial) |
+| **다른 PC** | Remote Connection | **client** | **CARLA client IP**=CARLA LAN | **N** | **RTSP stream** (dial) |
 
 ```mermaid
 flowchart LR
@@ -201,7 +201,7 @@ Remote Connection에서만. launch 파라미터 이름은 `listen` / `connect`�
 | Mode | 의미 | launch |
 |---|---|---|
 | **server** | open port (listen 8554/8555/8556, MediaMTX 로컬) | `mux_mode:=listen` |
-| **client** | Server host IP로 connect (dial) | `mux_mode:=connect` + `mux_host` / `host:=` |
+| **client** | CARLA client IP(또는 Case B Server host)로 dial | `mux_mode:=connect` + `mux_host` / `host:=` |
 
 ### 3.a. publish(bridge) — DDS
 

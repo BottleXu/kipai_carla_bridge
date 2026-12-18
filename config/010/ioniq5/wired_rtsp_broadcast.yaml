@@ -1,6 +1,6 @@
 # CARLA 0.10.0 (UE5) / 1.0 config of wired.yaml (same vehicle, sensors and mounts) for the RTSP broadcast:
 # the bridge runs on the CARLA PC and sends
-#   - the 7 RGB cameras as H.264 RTSP to MediaMTX on this PC (rtsp://<this PC>:8554/carla/<camera>,
+#   - the 8 RGB cameras as H.264 RTSP to MediaMTX on this PC (rtsp://<this PC>:8554/carla/<camera>,
 #     about 4 Mbit/s each instead of 295 Mbit/s raw BGRA at 1280x720, 10 Hz)
 #   - IMU, GNSS, CameraInfo, /tf, /tf_static, /clock, odometry, vehicle_status on the TCP sensor mux
 #     small port (8555); LiDAR on mux.lidar_port (8556), optionally compressed (mux.lidar_transport);
@@ -165,7 +165,8 @@
     #   The lidar sits inside the roof housing of the ioniq5 mesh, so ego_collisions is false.
     # Check the link with: carla_net_check_010 --stream --config <this file>
     sensor_names: ["rgb_front", "rgb_cross_left", "rgb_front_wide", "rgb_cross_right",
-                   "rgb_rear_left", "rgb_rear_right", "rgb_front_tele", "lidar", "imu", "gnss"]
+                   "rgb_rear_left", "rgb_rear_right", "rgb_front_tele", "rgb_chase",
+                   "lidar", "imu", "gnss"]
     sensors:
       # Kit mount z=1.65 (+0.15), x shifted +0.7 past lidar at x=-0.284.
       rgb_front:
@@ -243,6 +244,15 @@
           image_size_x: 1280 
           image_size_y: 720
           fov: 30.0
+          sensor_tick: 0.1
+      # Chase cam: same pose as spectator chase (chase_distance/height/pitch above).
+      rgb_chase:
+        type: "sensor.camera.rgb"
+        spawn_point: [-8.0, 0.0, 3.0, 0.0, -15.0, 0.0]
+        attributes:
+          image_size_x: 1280
+          image_size_y: 720
+          fov: 90.0
           sensor_tick: 0.1
       lidar:
         type: "sensor.lidar.ray_cast"

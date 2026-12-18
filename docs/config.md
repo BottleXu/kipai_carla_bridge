@@ -315,7 +315,7 @@ small과 lidar를 나누는 이유: 큰 PointCloud2 `sendall`이 `/clock`·IMU�
 | `mux.publish_local_dds` | `false` | mux 토픽을 이 PC의 DDS에도 발행 |
 
 launch 인자 `mux_mode:=`, `mux_host:=`, `rtsp_url_host:=`로 위 값을 덮어쓸 수 있습니다. GUI **Connection** 탭에서
-Bridge role `Remote Connection` + Mode `client`(+ Server host IP)가 `mux_mode:=connect` 조합을 넣고,
+Bridge role `Remote Connection` + Mode `client`(+ CARLA client IP / Server host)가 `mux_mode:=connect` 조합을 넣고,
 Mode `server`는 `mux_mode:=listen`을 넣습니다(시나리오 Case B/C — README §3).
 
 #### `mux.lidar_transport`

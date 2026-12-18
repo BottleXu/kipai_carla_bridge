@@ -1623,11 +1623,13 @@ class SpawnPoseWindow(QMainWindow):
         server_row.addWidget(self.server_host_edit)
         self.btn_server_connect = QPushButton('Connect')
         self.btn_server_connect.setObjectName('primary')
-        self.btn_server_connect.setToolTip('Remote client: Server host의 mux(8555) / RTSP(8554) 도달 확인')
+        self.btn_server_connect.setToolTip(
+            'Mode client: dial 대상 mux(8555) / RTSP(8554) 도달 확인')
         self.btn_server_connect.clicked.connect(self._connect_server_host)
         server_row.addWidget(self.btn_server_connect)
         server_row.addStretch(1)
-        form.addRow('Server host IP', self.server_host_row)
+        # Mode client + CARLA N → CARLA client IP; client + CARLA Y → Server host IP (Case B).
+        form.addRow('CARLA client IP', self.server_host_row)
 
         self.carla_running_combo = DarkComboBox()
         self.carla_running_combo.addItem('Y', 'Y')
@@ -1726,6 +1728,12 @@ class SpawnPoseWindow(QMainWindow):
             return '127.0.0.1'
         return value
 
+    def _dial_host_label(self):
+        """Mode client dial target: CARLA client (Case C) or remote Server host (Case B)."""
+        if self._mux_is_client() and not self._carla_running():
+            return 'CARLA client IP'
+        return 'Server host IP'
+
     def _set_form_row_visible(self, field, visible):
         field.setVisible(visible)
         form = field.parentWidget().layout() if field.parentWidget() is not None else None
@@ -1734,22 +1742,35 @@ class SpawnPoseWindow(QMainWindow):
             if label_w is not None:
                 label_w.setVisible(visible)
 
+    def _set_form_row_label(self, field, text):
+        form = field.parentWidget().layout() if field.parentWidget() is not None else None
+        if isinstance(form, QFormLayout):
+            label_w = form.labelForField(field)
+            if label_w is not None:
+                label_w.setText(text)
+
     def _on_connection_ui_changed(self, *_args):
         remote = self._bridge_role_remote()
         client = self._mux_is_client()
         carla_y = self._carla_running()
+        dial_label = self._dial_host_label()
         if remote:
             self.connection_hint.setText(
-                'Remote Connection (85xx). Mode server=open ports; client=dial Server host IP.\n'
-                'Case A (LAN default): use CARLA client control on the other PC.\n'
-                'Case B (NAT): remote=server+CARLA N; CARLA PC=client+Server host=public IP.')
+                'Remote Connection (85xx). Mode server=open ports; '
+                'client=dial {}.\n'
+                'Case C (LAN): other PC=client+CARLA N → CARLA client IP.\n'
+                'Case B (NAT): CARLA PC=client+CARLA Y → Server host=public IP.'.format(
+                    dial_label))
         else:
             self.connection_hint.setText(
                 'Case A: this PC dials CARLA server (2000/2001) and runs the bridge (DDS).')
         for field in (self.mux_mode_combo, self.server_host_row, self.carla_running_combo):
             self._set_form_row_visible(field, remote)
+        self._set_form_row_label(self.server_host_row, dial_label)
         self.server_host_edit.setEnabled(remote and client)
         self.btn_server_connect.setEnabled(remote and client)
+        self.btn_server_connect.setToolTip(
+            'Mode client: {} mux(8555) / RTSP(8554) 도달 확인'.format(dial_label))
         for field in (self.host_edit, self.carla_port_row):
             self._set_form_row_visible(field, carla_y)
         self.host_edit.setEnabled(carla_y)
@@ -3183,10 +3204,11 @@ class SpawnPoseWindow(QMainWindow):
         self.worker.request('connect', self.host_edit.text().strip(), port)
 
     def _connect_server_host(self):
-        """Remote client: probe Server host mux (8555) and RTSP (8554)."""
+        """Remote client: probe dial-target mux (8555) and RTSP (8554)."""
         host = self._server_host()
+        dial_label = self._dial_host_label()
         if not host:
-            self.log('Server host IP를 입력하세요', 'warn')
+            self.log('{}를 입력하세요'.format(dial_label), 'warn')
             return
         parts = []
         ok_any = False
@@ -3197,7 +3219,8 @@ class SpawnPoseWindow(QMainWindow):
                     ok_any = True
             except OSError as e:
                 parts.append('{}:{} {} FAIL ({})'.format(host, port, label, e))
-        self.log('Server host Connect: {}'.format('; '.join(parts)), 'ok' if ok_any else 'warn')
+        self.log('{} Connect: {}'.format(dial_label, '; '.join(parts)),
+                 'ok' if ok_any else 'warn')
 
     def _teleport(self):
         if self.ego is not None and self.pose is not None:
@@ -3250,7 +3273,7 @@ class SpawnPoseWindow(QMainWindow):
             if remote and self._mux_is_client():
                 server = self._server_host()
                 if not server:
-                    return None, 'Mode client: Server host IP를 입력하세요'
+                    return None, 'Mode client: {}를 입력하세요'.format(self._dial_host_label())
                 parts += ['mux_mode:=connect', 'mux_host:=' + q(server), 'rtsp_url_host:=' + q(server)]
             elif remote and self._mux_is_server():
                 parts += ['mux_mode:=listen']
@@ -3267,7 +3290,7 @@ class SpawnPoseWindow(QMainWindow):
             elif self._mux_is_client():
                 server = self._server_host()
                 if not server:
-                    return None, 'Mode client: Server host IP를 입력하세요'
+                    return None, 'Mode client: {}를 입력하세요'.format(self._dial_host_label())
                 if self._carla_running():
                     return None, (
                         'Remote + client + CARLA Y: bridge가 dial 합니다. '

@@ -77,13 +77,14 @@ GUI 창을 닫아도 브리지는 계속 돌아갑니다. 명령줄 옵션(`--ho
 
 - **Connection** (시나리오 Case A/B/C — README §3):
   - Bridge role `CARLA client control`(기본, Case A): 이 PC가 CARLA 서버에 **2000/2001**로 붙고 bridge(DDS).
-    Mode / Server host / CARLA running 숨김(항상 Y). CARLA host/port → Connect.
+    Mode / dial IP / CARLA running 숨김(항상 Y). CARLA host/port → Connect.
   - Bridge role `Remote Connection`(Case B/C, **85xx**): Mode·CARLA running 표시. param은
     `wired_rtsp_broadcast` 권장.
     - **Mode `server`**: 이 PC가 listen (MediaMTX 로컬). CARLA Y → bridge listen; CARLA N → RTSP stream listen.
-    - **Mode `client`**: **Server host IP**로 dial. CARLA Y → bridge dial; CARLA N → RTSP stream dial.
+    - **Mode `client`**: dial 대상 IP. CARLA N → **CARLA client IP** + RTSP stream dial;
+      CARLA Y → **Server host IP** + bridge dial.
     - Case B(NAT): 원격=server+N, CARLA PC=client+Y+Server host=공인 IP.
-    - Case C(LAN 85xx): CARLA=server+Y, 다른 PC=client+N+Server host=CARLA IP.
+    - Case C(LAN 85xx): CARLA=server+Y, 다른 PC=client+N+**CARLA client IP**.
 - **지도 조작**: 왼쪽 클릭은 아래 "지도 클릭" 동작, 오른쪽(또는 가운데) 드래그는 이동, 휠은 커서 위치
   중심 확대입니다. 상단 `전체 보기`, `EGO로 이동`과 `EGO 따라가기` 토글로 시점을 바꿉니다.
 - **HD 맵**: `지도 레이어`의 `HD 맵` 콤보박스에서 `maps/` 아래 SHP 폴더(국토지리정보원 정밀도로지도
