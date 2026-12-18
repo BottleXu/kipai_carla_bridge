@@ -76,7 +76,7 @@
         select: "direct"
         # Autoware map_projector_info.yaml for osm_based_gnss and osm_based_truth. Relative paths are
         # resolved against share/kiapi_carla_bridge/config.
-        map_projector_info: "osm/kiapi_260107_carla/map_projector_info.yaml"
+        map_projector_info: "osm/kiapi_260107/map_projector_info.yaml"
 
     # NPC traffic (0 disables)
     num_vehicles: 20

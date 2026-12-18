@@ -11,7 +11,7 @@
       transform: "publish"
       publish:
         select: "osm_based_truth"
-        map_projector_info: "osm/kiapi_260107_carla/map_projector_info.yaml"
+        map_projector_info: "osm/kiapi_260107/map_projector_info.yaml"
 ```
 
 ```bash
@@ -155,16 +155,15 @@ map_origin:
 - x, y = (차량 위치의 UTM 좌표) - (`map_origin`의 UTM 좌표)
 - z = (차량 고도) - `map_origin.altitude`
 - 상대 경로는 `share/kiapi_carla_bridge/config` 기준이고 `~/...`·절대 경로도 쓸 수 있습니다.
-- **기본값(CARLA 시뮬):** `osm/kiapi_260107_carla/map_projector_info.yaml`
-  (CARLA OpenDRIVE origin, altitude 40). Autoware `map_path`의 projector와 **같은 map_origin**이어야 합니다.
-- **실차:** `osm/kiapi_260107/map_projector_info.yaml` (altitude 47 등) 또는 launch로 지정.
+- **기본값:** `osm/kiapi_260107/map_projector_info.yaml`. Autoware `map_path`의 projector와 **같은 map_origin**이어야 합니다.
+- **대안:** `osm/kiapi_260107_carla/map_projector_info.yaml` 또는 launch `map_projector_info:=...`.
 - 브리지는 projector yaml의 `map_origin`만 쓰고 lanelet2 OSM은 읽지 않습니다(OSM은 Autoware).
 
 ### `map_origin.altitude`
 
 Autoware 맵 폴더의 `map_projector_info.yaml`과 **같은 altitude**여야 z가 맞습니다.
-`osm/kiapi_260107_carla`는 OpenDRIVE offset z=40에 맞춘 **40**. 실차 `osm/kiapi_260107`은
-맵을 47 m 내린 경우 **47**입니다.
+`osm/kiapi_260107` 기본 projector는 OpenDRIVE offset z에 맞춘 **40**입니다. 맵을 47 m 내린
+실차 projector는 altitude **47**로 맞춥니다.
 
 ### OpenDRIVE geoReference 처리
 
@@ -219,7 +218,7 @@ GNSS 모드(`gnss`, `osm_based_gnss`)는 pose를 발행하기 전에 그 프레�
 | `mode.publish 'gnss' needs a sensor.other.gnss sensor` | `sensor_names`에 GNSS 센서를 넣거나 `truth_utm`/`osm_based_truth`를 씀 |
 | `mode.publish gnss: waiting for the first GNSS fix` | GNSS 데이터가 오지 않음. 스트리밍 포트(`port + 1`)와 [네트워크 점검](network_check.md) 확인 |
 | `mode.publish.select 'osm_based_truth' needs mode.publish.map_projector_info` | config에 `mode.publish.map_projector_info`를 지정 |
-| `map_projector_info '...' not found` | 경로 확인. 상대 경로는 `share/kiapi_carla_bridge/config` 기준 (예: `osm/kiapi_260107_carla/...`) |
+| `map_projector_info '...' not found` | 경로 확인. 상대 경로는 `share/kiapi_carla_bridge/config` 기준 (예: `osm/kiapi_260107/...`) |
 | `projector_type must be 'LocalCartesianUTM'` | MGRS 등 다른 projector는 지원하지 않음 |
 | `mode.publish truth_utm: ...; using carla.Map.transform_to_geolocation` | 맵 헤더에 proj 문자열이 없거나 `hdg`가 0이 아님. 결과를 `osm_based_gnss`와 비교 |
 | `WARNING: cannot parse georeference` | CARLA 클라이언트 경고. 브리지 동작과 무관 |

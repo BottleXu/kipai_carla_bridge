@@ -73,7 +73,7 @@
 
       # transform publish
       publish:
-        #   direct:   map -> ego_vehicle (CARLA world in ROS convention); matches the Autoware map kiapi_260107_carla
+        #   direct:   map -> ego_vehicle (CARLA world in ROS convention); matches the Autoware map kiapi_260107
         #   evaluate: map -> carla_truth (static identity), carla_truth -> ego_vehicle
         #             (ground truth next to a localization stack that publishes map -> base_link)
         #   gnss:     map -> ego_vehicle with map in UTM52N (EPSG:32652): position from the GNSS sensor
@@ -89,7 +89,7 @@
         select: "direct"
         # Autoware map_projector_info.yaml for osm_based_gnss and osm_based_truth. Relative paths are
         # resolved against share/kiapi_carla_bridge/config.
-        map_projector_info: "osm/kiapi_260107_carla/map_projector_info.yaml"
+        map_projector_info: "osm/kiapi_260107/map_projector_info.yaml"
 
       # transform subscribe
       subscribe:
@@ -100,7 +100,7 @@
         autoware:
           topic: "/localization/kinematic_state"
           map_frame: "osm"      # osm: map_projector_info local frame | utm: UTM52N | carla: CARLA (direct)
-          map_projector_info: "osm/kiapi_260107_carla/map_projector_info.yaml"
+          map_projector_info: "osm/kiapi_260107/map_projector_info.yaml"
           grid_convergence: true  # undo the UTM grid convergence of the bridge's osm/utm poses
           offset_x: 1.484       # [m] base_link (rear axle) -> actor origin, forward
         # display_info_msgs/DisplayInfoTransmit of the teleoperation server (UTM52N, compass heading)

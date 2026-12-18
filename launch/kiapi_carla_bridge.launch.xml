@@ -19,7 +19,7 @@
   <arg name="attach_sensors" default="" description="mode.attach.sensors: spawn | existing"/>
   <arg name="vehicle_id" default="" description="mode.subscribe.teleop.vehicle_id: teleop vehicle to follow"/>
   <arg name="map_projector_info" default=""
-       description="mode.publish + mode.subscribe.autoware map_projector_info.yaml (empty keeps config); e.g. osm/kiapi_260107_carla/map_projector_info.yaml"/>
+       description="mode.publish + mode.subscribe.autoware map_projector_info.yaml (empty keeps config); e.g. osm/kiapi_260107/map_projector_info.yaml"/>
 
   <arg name="guest" default="$(eval '&quot;true&quot; if &quot;$(var operation_mode)&quot;.strip().lower() == &quot;guest&quot; else &quot;false&quot;')"/>
   <arg name="exec_suffix" default="$(eval '&quot;&quot; if &quot;$(var version)&quot; == &quot;916&quot; else &quot;_$(var version)&quot;')"/>
