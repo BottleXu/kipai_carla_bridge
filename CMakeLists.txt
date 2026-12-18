@@ -48,9 +48,11 @@ endforeach()
 
 install(DIRECTORY launch DESTINATION share/${PROJECT_NAME})
 install(DIRECTORY config/916 config/010 config/teleoperation config/autoware DESTINATION share/${PROJECT_NAME}/config)
-# Only the projector info of the OSM map (the point cloud map is 85 MB).
+# Projector yaml only (lanelet OSM / PCD stay on Autoware map_path).
 install(FILES config/osm/kiapi_260107/map_projector_info.yaml
   DESTINATION share/${PROJECT_NAME}/config/osm/kiapi_260107)
+install(FILES config/osm/kiapi_260107_carla/map_projector_info.yaml
+  DESTINATION share/${PROJECT_NAME}/config/osm/kiapi_260107_carla)
 # HD map shapefiles for carla_gui (about 230 MB, mostly *.shp).
 install(DIRECTORY maps DESTINATION share/${PROJECT_NAME}
   FILES_MATCHING PATTERN "*.shp" PATTERN "*.shx" PATTERN "*.dbf" PATTERN "*.prj" PATTERN "*.cpg")

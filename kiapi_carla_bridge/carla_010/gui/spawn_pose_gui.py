@@ -1517,7 +1517,7 @@ class SpawnPoseWindow(QMainWindow):
         self.sun_latlon = None
         self.time_flow_last = None
 
-        self.setWindowTitle('CARLA Spawn Pose')
+        self.setWindowTitle('CARLA Spawn Pose — kiapi_carla_bridge {}'.format(package_version()))
         self.resize(1600, 950)
         self.canvas = MapCanvas(self)
 
@@ -1610,6 +1610,9 @@ class SpawnPoseWindow(QMainWindow):
         self.mux_mode_combo.setCurrentIndex(0)
         form.addRow('Mode', self.mux_mode_combo)
 
+        self.server_host_row = QWidget()
+        server_row = QHBoxLayout(self.server_host_row)
+        server_row.setContentsMargins(0, 0, 0, 0)
         self.server_host_edit = QLineEdit()
         self.server_host_edit.setPlaceholderText('예: 121.185.x.x 또는 192.168.0.10')
         self.server_host_edit.setValidator(QRegExpValidator(
@@ -1617,7 +1620,14 @@ class SpawnPoseWindow(QMainWindow):
                 r'^$|^localhost$|^((25[0-5]|2[0-4]\d|[01]?\d\d?)\.){3}'
                 r'(25[0-5]|2[0-4]\d|[01]?\d\d?)$'),
             self.server_host_edit))
-        form.addRow('Server host IP', self.server_host_edit)
+        server_row.addWidget(self.server_host_edit)
+        self.btn_server_connect = QPushButton('Connect')
+        self.btn_server_connect.setObjectName('primary')
+        self.btn_server_connect.setToolTip('Remote client: Server host의 mux(8555) / RTSP(8554) 도달 확인')
+        self.btn_server_connect.clicked.connect(self._connect_server_host)
+        server_row.addWidget(self.btn_server_connect)
+        server_row.addStretch(1)
+        form.addRow('Server host IP', self.server_host_row)
 
         self.carla_running_combo = DarkComboBox()
         self.carla_running_combo.addItem('Y', 'Y')
@@ -1736,9 +1746,10 @@ class SpawnPoseWindow(QMainWindow):
         else:
             self.connection_hint.setText(
                 'Case A: this PC dials CARLA server (2000/2001) and runs the bridge (DDS).')
-        for field in (self.mux_mode_combo, self.server_host_edit, self.carla_running_combo):
+        for field in (self.mux_mode_combo, self.server_host_row, self.carla_running_combo):
             self._set_form_row_visible(field, remote)
         self.server_host_edit.setEnabled(remote and client)
+        self.btn_server_connect.setEnabled(remote and client)
         for field in (self.host_edit, self.carla_port_row):
             self._set_form_row_visible(field, carla_y)
         self.host_edit.setEnabled(carla_y)
@@ -2163,8 +2174,8 @@ class SpawnPoseWindow(QMainWindow):
         self.run_options['aw_config'] = card.add_option(config, 'config')
         frame = DarkComboBox()
         frame.addItems(SUBSCRIBE_MAP_FRAMES)
-        frame.setToolTip('Autoware map 좌표: osm (map_projector_info, 실차 kiapi_260107), utm (UTM52N), '
-                         'carla (맵 kiapi_260107_carla). 기본값은 vehicle config의 mode.subscribe.autoware.map_frame')
+        frame.setToolTip('Autoware map 좌표: osm (map_projector_info), utm (UTM52N), '
+                         'carla (CARLA 월드). 기본값은 vehicle config의 mode.subscribe.autoware.map_frame')
         frame.currentTextChanged.connect(self._refresh_run)
         self.run_options['aw_map_frame'] = card.add_option(frame, 'map')
 
@@ -3170,6 +3181,23 @@ class SpawnPoseWindow(QMainWindow):
             return
         self._set_connection('connecting', '연결 중')
         self.worker.request('connect', self.host_edit.text().strip(), port)
+
+    def _connect_server_host(self):
+        """Remote client: probe Server host mux (8555) and RTSP (8554)."""
+        host = self._server_host()
+        if not host:
+            self.log('Server host IP를 입력하세요', 'warn')
+            return
+        parts = []
+        ok_any = False
+        for port, label in ((8555, 'mux'), (8554, 'RTSP')):
+            try:
+                with socket.create_connection((host, port), timeout=2.0):
+                    parts.append('{}:{} {} OK'.format(host, port, label))
+                    ok_any = True
+            except OSError as e:
+                parts.append('{}:{} {} FAIL ({})'.format(host, port, label, e))
+        self.log('Server host Connect: {}'.format('; '.join(parts)), 'ok' if ok_any else 'warn')
 
     def _teleport(self):
         if self.ego is not None and self.pose is not None:
@@ -4263,6 +4291,29 @@ def load_bridge_config(path):
         if isinstance(value, dict) and 'ros__parameters' in value:
             return value['ros__parameters'] or {}
     return {}
+
+
+def package_version():
+    """kiapi_carla_bridge version from package.xml (installed share or source tree)."""
+    candidates = []
+    try:
+        from ament_index_python.packages import get_package_share_directory  # pylint: disable=import-outside-toplevel
+        candidates.append(os.path.join(get_package_share_directory('kiapi_carla_bridge'), 'package.xml'))
+    except Exception:  # pylint: disable=broad-except
+        pass
+    here = os.path.dirname(os.path.abspath(__file__))
+    candidates.append(os.path.normpath(os.path.join(here, '..', '..', '..', 'package.xml')))
+    for path in candidates:
+        if not os.path.isfile(path):
+            continue
+        try:
+            import xml.etree.ElementTree as ET  # pylint: disable=import-outside-toplevel
+            text = ET.parse(path).getroot().findtext('version')
+            if text:
+                return text.strip()
+        except Exception:  # pylint: disable=broad-except
+            continue
+    return '?'
 
 
 def _optional(cast):

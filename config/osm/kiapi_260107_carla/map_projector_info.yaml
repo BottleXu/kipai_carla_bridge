@@ -1,0 +1,9 @@
+# CARLA KIAPI OpenDRIVE origin (UTM52N offset 444800, 3944600, 40).
+# Match Autoware map_path kiapi_260107_carla when using osm_based_* / evaluate overlays.
+
+projector_type: LocalCartesianUTM
+vertical_datum: WGS84
+map_origin:
+  latitude: 35.643683   # [deg]  (35.6436827499)
+  longitude: 128.390270 # [deg]  (128.3902699087)
+  altitude: 40.0        # [m] OpenDRIVE header offset.z

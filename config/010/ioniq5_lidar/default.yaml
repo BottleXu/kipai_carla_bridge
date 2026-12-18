@@ -30,7 +30,7 @@
         timeout: 30.0
       publish:
         select: "direct"
-        map_projector_info: "osm/kiapi_260107/map_projector_info.yaml"
+        map_projector_info: "osm/kiapi_260107_carla/map_projector_info.yaml"
       subscribe:
         select: "autoware"
         stale_timeout: 1.0
@@ -38,7 +38,7 @@
         autoware:
           topic: "/localization/kinematic_state"
           map_frame: "osm"
-          map_projector_info: "osm/kiapi_260107/map_projector_info.yaml"
+          map_projector_info: "osm/kiapi_260107_carla/map_projector_info.yaml"
           grid_convergence: true
           offset_x: 0.0
         teleop:

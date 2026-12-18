@@ -18,6 +18,8 @@
   <arg name="subscribe_source" default="" description="mode.subscribe.select: autoware | teleop"/>
   <arg name="attach_sensors" default="" description="mode.attach.sensors: spawn | existing"/>
   <arg name="vehicle_id" default="" description="mode.subscribe.teleop.vehicle_id: teleop vehicle to follow"/>
+  <arg name="map_projector_info" default=""
+       description="mode.publish + mode.subscribe.autoware map_projector_info.yaml (empty keeps config); e.g. osm/kiapi_260107_carla/map_projector_info.yaml"/>
 
   <arg name="guest" default="$(eval '&quot;true&quot; if &quot;$(var operation_mode)&quot;.strip().lower() == &quot;guest&quot; else &quot;false&quot;')"/>
   <arg name="exec_suffix" default="$(eval '&quot;&quot; if &quot;$(var version)&quot; == &quot;916&quot; else &quot;_$(var version)&quot;')"/>
@@ -71,6 +73,8 @@
     <param name="$(eval '&quot;mode.subscribe.select&quot; if &quot;$(var subscribe_source)&quot; else &quot;unset.mode.subscribe.select&quot;')" value="$(var subscribe_source)"/>
     <param name="$(eval '&quot;mode.attach.sensors&quot; if &quot;$(var attach_sensors)&quot; else &quot;unset.mode.attach.sensors&quot;')" value="$(var attach_sensors)"/>
     <param name="$(eval '&quot;mode.subscribe.teleop.vehicle_id&quot; if &quot;$(var vehicle_id)&quot; else &quot;unset.mode.subscribe.teleop.vehicle_id&quot;')" value="$(var vehicle_id)"/>
+    <param name="$(eval '&quot;mode.publish.map_projector_info&quot; if &quot;$(var map_projector_info)&quot; else &quot;unset.mode.publish.map_projector_info&quot;')" value="$(var map_projector_info)"/>
+    <param name="$(eval '&quot;mode.subscribe.autoware.map_projector_info&quot; if &quot;$(var map_projector_info)&quot; else &quot;unset.mode.subscribe.autoware.map_projector_info&quot;')" value="$(var map_projector_info)"/>
     <param name="$(eval '&quot;mux.mode&quot; if &quot;$(var mux_mode)&quot; else &quot;unset.mux.mode&quot;')" value="$(var mux_mode)"/>
     <param name="$(eval '&quot;mux.host&quot; if &quot;$(var mux_host)&quot; else &quot;unset.mux.host&quot;')" value="$(var mux_host)"/>
     <param name="$(eval '&quot;rtsp.url_host&quot; if &quot;$(var rtsp_url_host)&quot; else &quot;unset.rtsp.url_host&quot;')" value="$(var rtsp_url_host)"/>
