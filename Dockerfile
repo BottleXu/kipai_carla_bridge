@@ -24,6 +24,8 @@ SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 # carla_net_check route and ping; autoware_*_msgs: Autoware display; GStreamer: rtsp.enable (x264enc,
 # rtspclientsink) and carla_rtsp_stream_010 (rtspsrc, avdec_h264, jpegenc).
 # point-cloud-transport*: mux.lidar_transport zstd/draco (PointCloudCodec) for wired_rtsp_broadcast.
+# compressed-image-transport: RViz Image display on /carla/.../image (transport compressed) from
+# carla_rtsp_stream_010 CompressedImage topics.
 RUN apt-get update && apt-get install -y --no-install-recommends \
       python3-pip \
       python3-numpy \
@@ -42,6 +44,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       ros-${ROS_DISTRO}-point-cloud-transport-py \
       ros-${ROS_DISTRO}-zstd-point-cloud-transport \
       ros-${ROS_DISTRO}-draco-point-cloud-transport \
+      ros-${ROS_DISTRO}-compressed-image-transport \
       ros-${ROS_DISTRO}-rviz2 \
       python3-gi \
       gir1.2-gstreamer-1.0 \

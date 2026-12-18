@@ -23,6 +23,8 @@ Changelog for package kiapi_carla_bridge
   ``rtsp://…/carla/rgb_chase``; stream topic
   ``/carla/ego_vehicle/rgb_chase/image/compressed``.
 
+* Docker: install ``ros-*-compressed-image-transport`` so RViz Image can use transport
+  ``compressed`` on ``/carla/.../image`` from the RTSP stream node.
 * Image ``kiapi/carla_bridge:1.4.0``.
 
 1.3.0 (2026-12-16)
