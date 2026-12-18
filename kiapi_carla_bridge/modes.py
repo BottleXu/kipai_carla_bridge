@@ -5,6 +5,7 @@ The config keeps the settings of every option; the select keys pick one:
   mode.operation         own | attach | passive_attach | guest
   mode.transform         publish | subscribe | none
   mode.publish.select    direct | evaluate | gnss | osm_based_gnss | truth_utm | osm_based_truth
+  mode.publish.evaluate.truth_source  carla | osm_based_truth  (evaluate only)
   mode.subscribe.select  autoware | teleop
 Only the selected blocks are read and validated.
 """
@@ -24,6 +25,7 @@ TRUTH_GEO_PUBLISH_MODES = ('truth_utm', 'osm_based_truth')
 GEO_PUBLISH_MODES = GNSS_PUBLISH_MODES + TRUTH_GEO_PUBLISH_MODES
 OSM_PUBLISH_MODES = ('osm_based_gnss', 'osm_based_truth')
 PUBLISH_MODES = ('direct', 'evaluate') + GEO_PUBLISH_MODES
+EVALUATE_TRUTH_SOURCES = ('carla', 'osm_based_truth')
 ATTACH_SENSORS = ('spawn', 'existing')
 SUBSCRIBE_SOURCES = ('autoware', 'teleop')
 SUBSCRIBE_MAP_FRAMES = ('osm', 'utm', 'carla')
@@ -37,7 +39,7 @@ SUBSCRIBE_SETTINGS = {
 }
 
 Modes = namedtuple('Modes', 'operation passive attach attach_sensors attach_timeout transform publish '
-                            'map_projector_info subscribe')
+                            'evaluate_truth_source map_projector_info subscribe')
 # source: SUBSCRIBE_SOURCES, settings: dict of SUBSCRIBE_SETTINGS[source]
 Subscribe = namedtuple('Subscribe', 'source stale_timeout z_offset settings')
 
@@ -76,13 +78,22 @@ def resolve_modes(param):
         attach_timeout = float(param('mode.attach.timeout', 30.0))
 
     transform = _choice(param, 'mode.transform', 'publish', TRANSFORM_MODES)
-    publish, map_projector_info, subscribe = None, '', None
+    publish, evaluate_truth_source, map_projector_info, subscribe = None, 'carla', '', None
     if transform == 'publish':
         publish = _choice(param, 'mode.publish.select', 'direct', PUBLISH_MODES)
-        if publish in OSM_PUBLISH_MODES:
+        if publish == 'evaluate':
+            evaluate_truth_source = _choice(param, 'mode.publish.evaluate.truth_source', 'carla',
+                                            EVALUATE_TRUTH_SOURCES)
+        if publish in OSM_PUBLISH_MODES or (publish == 'evaluate' and evaluate_truth_source == 'osm_based_truth'):
             map_projector_info = _typed(param('mode.publish.map_projector_info', ''), str)
             if not map_projector_info:
+                if publish == 'evaluate':
+                    raise ValueError("mode.publish.evaluate.truth_source 'osm_based_truth' needs "
+                                     'mode.publish.map_projector_info')
                 raise ValueError("mode.publish.select '{}' needs mode.publish.map_projector_info".format(publish))
+        elif publish == 'evaluate':
+            # Keep declaring the param so configs can list map_projector_info next to evaluate.
+            map_projector_info = _typed(param('mode.publish.map_projector_info', ''), str)
     elif transform == 'subscribe':
         source = _choice(param, 'mode.subscribe.select', 'autoware', SUBSCRIBE_SOURCES)
         prefix = 'mode.subscribe.{}.'.format(source)
@@ -100,7 +111,7 @@ def resolve_modes(param):
         subscribe = Subscribe(source, float(param('mode.subscribe.stale_timeout', 1.0)),
                               float(param('mode.subscribe.z_offset', 0.0)), settings)
     return Modes(operation, passive, attach, attach_sensors, attach_timeout, transform, publish,
-                 map_projector_info, subscribe)
+                 evaluate_truth_source, map_projector_info, subscribe)
 
 
 def describe(modes):
@@ -111,6 +122,8 @@ def describe(modes):
     text += ', transform {}'.format(modes.transform)
     if modes.transform == 'publish':
         text += ' {}'.format(modes.publish)
+        if modes.publish == 'evaluate':
+            text += ' (truth_source {})'.format(modes.evaluate_truth_source)
     elif modes.transform == 'subscribe':
         s = modes.subscribe.settings
         detail = s['map_frame'] if modes.subscribe.source == 'autoware' else 'vehicle_id {}'.format(s['vehicle_id'])

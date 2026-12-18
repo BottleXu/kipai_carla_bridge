@@ -31,7 +31,7 @@ ros2 launch kiapi_carla_bridge kiapi_carla_bridge.launch.xml publish_mode:=osm_b
 | 모드 | 위치 출처 | `map` 좌표계 | ego TF | odometry `frame_id` | 필요 조건 |
 |---|---|---|---|---|---|
 | `direct` (기본) | CARLA 정답 | CARLA world (ROS 규약) | `map -> <role>` | `map` | 없음 |
-| `evaluate` | CARLA 정답 | CARLA world (ROS 규약) | `map -> carla_truth -> <role>` | `carla_truth` | 없음 |
+| `evaluate` | CARLA 정답 | `evaluate.truth_source`: `carla`→CARLA world, `osm_based_truth`→OSM 로컬 | `map -> carla_truth\|osm_based_truth -> <role>` | `carla_truth` / `osm_based_truth` | `osm_based_truth`일 때 `map_projector_info`, pyproj |
 | `gnss` | GNSS 센서 | UTM52N 절대좌표 | `map -> <role>` | `map` | GNSS 센서, pyproj |
 | `osm_based_gnss` | GNSS 센서 | OSM 맵 로컬 | `map -> <role>` | `map` | GNSS 센서, `mode.publish.map_projector_info`, pyproj |
 | `truth_utm` | CARLA 정답 | UTM52N 절대좌표 | `map -> <role>` | `map` | pyproj |
@@ -69,7 +69,7 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-  mapFrame["map"] -->|"static identity"| truth["carla_truth"]
+  mapFrame["map"] -->|"static identity"| truth["carla_truth 또는 osm_based_truth"]
   truth -->|"ego pose, 매 tick"| ego["ego_vehicle"]
   mapFrame -->|"로컬라이제이션 스택"| baseLink["base_link"]
   ego -->|static| sensors["ego_vehicle/센서들"]
@@ -92,8 +92,24 @@ CARLA world 원점이고, CARLA 좌표와는 y와 yaw 부호가 반대입니다.
 
 ### `evaluate`
 
-`direct`와 같은 정답 pose를 `carla_truth` 프레임 아래에 발행하고, `map -> carla_truth`를 static
-identity로 붙입니다. odometry의 `frame_id`도 `carla_truth`입니다.
+정답 pose를 중간 truth 프레임 아래에 발행하고, `map -> <truth>`를 static identity로 붙입니다
+(로컬라이제이션의 `map -> base_link`와 함께 보기용). `mode.publish.evaluate.truth_source`로 고릅니다.
+
+```yaml
+    mode:
+      publish:
+        select: "evaluate"
+        evaluate:
+          truth_source: "osm_based_truth"   # carla | osm_based_truth
+        map_projector_info: "osm/kiapi_260107/map_projector_info.yaml"
+```
+
+| `evaluate.truth_source` | truth 프레임 | `map` / pose |
+|---|---|---|
+| `carla` (기본) | `carla_truth` | CARLA world (`direct`와 同) |
+| `osm_based_truth` | `osm_based_truth` | OSM 맵 로컬 (`osm_based_truth` 모드와 같은 좌표, TF만 evaluate 트리; `map_projector_info` 필수) |
+
+odometry의 `frame_id`도 같은 truth 프레임입니다.
 
 ### `gnss`
 

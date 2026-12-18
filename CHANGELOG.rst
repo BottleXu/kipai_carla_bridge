@@ -9,7 +9,21 @@ Changelog for package kiapi_carla_bridge
   (KIAPI), so published fixes were south of the vector map while ``evaluate``/``direct``
   odometry matched. ``gnss`` / ``osm_based_gnss`` ``latest_fix`` use the corrected values;
   CARLA GNSS ``noise_*`` is not applied when the header is available. Docs and unit test
-  updated. Image ``kiapi/carla_bridge:1.4.0``.
+  updated.
+
+* ``mode.publish.evaluate.truth_source``: ``carla`` (default, frame ``carla_truth``, CARLA XY)
+  or ``osm_based_truth`` (frame ``osm_based_truth``, OSM local pose; needs
+  ``mode.publish.map_projector_info``). Same evaluate TF tree
+  (``map -> <truth> -> ego``) with selectable truth coordinates. ``wired_rtsp_broadcast.yaml``
+  uses ``select: evaluate`` and ``truth_source: osm_based_truth``. Docs:
+  ``docs/localization_modes.md``, ``docs/config.md``.
+
+* RTSP chase camera ``rgb_chase`` on ``ioniq5`` broadcast/stream configs (pose matches spectator
+  chase: 8 m behind, 3 m up, pitch −15°, FOV 90°, 1280×720). Path
+  ``rtsp://…/carla/rgb_chase``; stream topic
+  ``/carla/ego_vehicle/rgb_chase/image/compressed``.
+
+* Image ``kiapi/carla_bridge:1.4.0``.
 
 1.3.0 (2026-12-16)
 ------------------
