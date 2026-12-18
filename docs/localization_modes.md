@@ -31,7 +31,7 @@ ros2 launch kiapi_carla_bridge kiapi_carla_bridge.launch.xml publish_mode:=osm_b
 | 모드 | 위치 출처 | `map` 좌표계 | ego TF | odometry `frame_id` | 필요 조건 |
 |---|---|---|---|---|---|
 | `direct` (기본) | CARLA 정답 | CARLA world (ROS 규약) | `map -> <role>` | `map` | 없음 |
-| `evaluate` | CARLA 정답 | CARLA world (ROS 규약) | `map -> carla_truth -> <role>` | `carla_truth` | 없음 |
+| `evaluate` | CARLA 정답 | `evaluate.truth_source`: `carla`→CARLA world, `osm_based_truth`→OSM 로컬 | `map -> carla_truth\|osm_based_truth -> <role>` | `carla_truth` / `osm_based_truth` | `osm_based_truth`일 때 `map_projector_info`, pyproj |
 | `gnss` | GNSS 센서 | UTM52N 절대좌표 | `map -> <role>` | `map` | GNSS 센서, pyproj |
 | `osm_based_gnss` | GNSS 센서 | OSM 맵 로컬 | `map -> <role>` | `map` | GNSS 센서, `mode.publish.map_projector_info`, pyproj |
 | `truth_utm` | CARLA 정답 | UTM52N 절대좌표 | `map -> <role>` | `map` | pyproj |
@@ -69,7 +69,7 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-  mapFrame["map"] -->|"static identity"| truth["carla_truth"]
+  mapFrame["map"] -->|"static identity"| truth["carla_truth 또는 osm_based_truth"]
   truth -->|"ego pose, 매 tick"| ego["ego_vehicle"]
   mapFrame -->|"로컬라이제이션 스택"| baseLink["base_link"]
   ego -->|static| sensors["ego_vehicle/센서들"]
@@ -92,8 +92,24 @@ CARLA world 원점이고, CARLA 좌표와는 y와 yaw 부호가 반대입니다.
 
 ### `evaluate`
 
-`direct`와 같은 정답 pose를 `carla_truth` 프레임 아래에 발행하고, `map -> carla_truth`를 static
-identity로 붙입니다. odometry의 `frame_id`도 `carla_truth`입니다.
+정답 pose를 중간 truth 프레임 아래에 발행하고, `map -> <truth>`를 static identity로 붙입니다
+(로컬라이제이션의 `map -> base_link`와 함께 보기용). `mode.publish.evaluate.truth_source`로 고릅니다.
+
+```yaml
+    mode:
+      publish:
+        select: "evaluate"
+        evaluate:
+          truth_source: "osm_based_truth"   # carla | osm_based_truth
+        map_projector_info: "osm/kiapi_260107/map_projector_info.yaml"
+```
+
+| `evaluate.truth_source` | truth 프레임 | `map` / pose |
+|---|---|---|
+| `carla` (기본) | `carla_truth` | CARLA world (`direct`와 同) |
+| `osm_based_truth` | `osm_based_truth` | OSM 맵 로컬 (`osm_based_truth` 모드와 같은 좌표, TF만 evaluate 트리; `map_projector_info` 필수) |
+
+odometry의 `frame_id`도 같은 truth 프레임입니다.
 
 ### `gnss`
 
@@ -120,8 +136,8 @@ pointcloud 맵과 좌표가 맞습니다.
 
 ### `osm_based_truth`
 
-`osm_based_gnss`와 같은 OSM 맵 로컬 좌표계에 `truth_utm`과 같은 정답 위치를 씁니다. KIAPI 맵에서는 GNSS
-측정과 1~3 cm 이내로 같습니다.
+`osm_based_gnss`와 같은 OSM 맵 로컬 좌표계에 `truth_utm`과 같은 정답 위치를 씁니다. GNSS
+`NavSatFix`도 같은 OpenDRIVE 헤더로 재계산하므로 KIAPI에서는 두 모드가 맞습니다.
 
 ### `mode.transform none`
 
@@ -154,19 +170,21 @@ map_origin:
 - UTM zone은 `map_origin` 경도로 정합니다(KIAPI: 52N).
 - x, y = (차량 위치의 UTM 좌표) - (`map_origin`의 UTM 좌표)
 - z = (차량 고도) - `map_origin.altitude`
-- 상대 경로는 `share/kiapi_carla_bridge/config` 기준이고 절대 경로도 쓸 수 있습니다. 패키지는
-  `osm/kiapi_260107/map_projector_info.yaml`만 설치합니다(OSM, PCD 파일은 설치하지 않음).
+- 상대 경로는 `share/kiapi_carla_bridge/config` 기준이고 `~/...`·절대 경로도 쓸 수 있습니다.
+- **기본값:** `osm/kiapi_260107/map_projector_info.yaml`. Autoware `map_path`의 projector와 **같은 map_origin**이어야 합니다.
+- **대안:** `osm/kiapi_260107_carla/map_projector_info.yaml` 또는 launch `map_projector_info:=...`.
+- 브리지는 projector yaml의 `map_origin`만 쓰고 lanelet2 OSM은 읽지 않습니다(OSM은 Autoware).
 
-### `map_origin.altitude: 47.0`인 이유
+### `map_origin.altitude`
 
-`config/osm/kiapi_260107`의 `lanelet2_map.osm`과 `pointcloud_map.pcd`는 `osm_offset.py`로 고도를 47 m
-내린 맵입니다. 그래서 패키지의 `map_projector_info.yaml` 사본은 원래 값 0.0 대신 47.0을 써서 z가 PCD
-지면과 맞게 합니다. 고도를 내리지 않은 `lanelet2_map_lat47.osm`을 쓸 때는 0.0으로 둡니다. Autoware 쪽
-`map_projector_info.yaml`과 같은 값이어야 합니다.
+Autoware 맵 폴더의 `map_projector_info.yaml`과 **같은 altitude**여야 z가 맞습니다.
+`osm/kiapi_260107` 기본 projector는 OpenDRIVE offset z에 맞춘 **40**입니다. 맵을 47 m 내린
+실차 projector는 altitude **47**로 맞춥니다.
 
 ### OpenDRIVE geoReference 처리
 
-`truth_utm`과 `osm_based_truth`는 CARLA 위치를 위도/경도로 바꿀 때 맵 OpenDRIVE 헤더를 직접 읽습니다.
+`truth_utm` / `osm_based_truth`의 정답 위치와 `sensor.other.gnss`의 `NavSatFix`는 맵 OpenDRIVE 헤더로
+위도/경도/고도를 계산합니다.
 
 - `geoReference` proj 문자열(KIAPI: `+proj=utm +zone=52 +datum=WGS84 +units=m +no_defs`)
 - `offset` (KIAPI: x 444800, y 3944600, z 40)
@@ -174,11 +192,13 @@ map_origin:
 
 CARLA Python 클라이언트의 `carla.Map.transform_to_geolocation`은 `+lat_0=... +lon_0=...` 형식만 읽고,
 proj 문자열은 읽지 못해 기본 원점으로 계산합니다. 로그의 `WARNING: cannot parse georeference`가 이
-경고이며, 브리지는 이 함수 대신 헤더를 직접 쓰므로 무시해도 됩니다. 서버의 GNSS 센서는 proj 문자열을
-제대로 따릅니다.
+경고이며, 브리지는 이 함수 대신 헤더를 직접 쓰므로 무시해도 됩니다.
 
-헤더에 `+proj=` 문자열이 없거나 offset `hdg`가 0이 아닌 맵에서는 경고를 남기고
-`transform_to_geolocation`으로 대신 계산합니다. 이 경우에는 `osm_based_gnss` 결과와 비교해 확인하세요.
+UE/CARLA 서버 GNSS는 UTM 맵에서 OpenDRIVE `y` 반전을 빼먹는 경우가 있습니다(KIAPI에서 odom과
+남북으로 어긋남). 그래서 브리지는 서버가 준 lat/lon을 쓰지 않고, GNSS 센서 transform + OpenDRIVE
+헤더로 `NavSatFix`를 다시 계산합니다. 이 경우 CARLA GNSS `noise_*` 속성은 발행 값에 반영되지
+않습니다. 헤더에 `+proj=`가 없거나 offset `hdg`가 0이 아니면 경고 후 서버 lat/lon(또는 truth 모드의
+`transform_to_geolocation`)으로 넘어갑니다.
 
 ## 모드 고르기
 
@@ -214,7 +234,7 @@ GNSS 모드(`gnss`, `osm_based_gnss`)는 pose를 발행하기 전에 그 프레�
 | `mode.publish 'gnss' needs a sensor.other.gnss sensor` | `sensor_names`에 GNSS 센서를 넣거나 `truth_utm`/`osm_based_truth`를 씀 |
 | `mode.publish gnss: waiting for the first GNSS fix` | GNSS 데이터가 오지 않음. 스트리밍 포트(`port + 1`)와 [네트워크 점검](network_check.md) 확인 |
 | `mode.publish.select 'osm_based_truth' needs mode.publish.map_projector_info` | config에 `mode.publish.map_projector_info`를 지정 |
-| `map_projector_info '...' not found` | 경로 확인. 상대 경로는 `share/kiapi_carla_bridge/config` 기준 |
+| `map_projector_info '...' not found` | 경로 확인. 상대 경로는 `share/kiapi_carla_bridge/config` 기준 (예: `osm/kiapi_260107/...`) |
 | `projector_type must be 'LocalCartesianUTM'` | MGRS 등 다른 projector는 지원하지 않음 |
 | `mode.publish truth_utm: ...; using carla.Map.transform_to_geolocation` | 맵 헤더에 proj 문자열이 없거나 `hdg`가 0이 아님. 결과를 `osm_based_gnss`와 비교 |
 | `WARNING: cannot parse georeference` | CARLA 클라이언트 경고. 브리지 동작과 무관 |

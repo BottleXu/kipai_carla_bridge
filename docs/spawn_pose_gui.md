@@ -57,7 +57,7 @@ ROS 노드가 아니며 CARLA 0.10.0 클라이언트만 씁니다. 화면 오른
 ros2 launch kiapi_carla_bridge kiapi_carla_bridge.launch.xml gui:=true   # 브리지와 함께
 ros2 run kiapi_carla_bridge carla_gui                  # 시작할 때 서버에 연결
 ros2 run kiapi_carla_bridge carla_gui --config config/010/ioniq5/default.yaml  # config의 host 등 사용
-ros2 run kiapi_carla_bridge carla_gui --offline        # SHP만 (나중에 상단 "연결")
+ros2 run kiapi_carla_bridge carla_gui --offline        # SHP만 (나중에 Connection 탭 "연결")
 ros2 run kiapi_carla_bridge carla_gui --role-name ego_vehicle --filter vehicle.lincoln.mkz
 ros2 run kiapi_carla_bridge carla_gui --offline --map 헐티로   # 다른 HD 맵으로 시작
 scripts/carla_gui.sh --offline                         # ROS 없이 소스 트리에서 (옵션은 같음)
@@ -73,6 +73,18 @@ source합니다(빌드된 워크스페이스 필요).
 `role_name`, `vehicle_filter`를 읽고, launch의 `host:=`, `port:=`, `role_name:=`도 그대로 따릅니다.
 GUI 창을 닫아도 브리지는 계속 돌아갑니다. 명령줄 옵션(`--host` 등)은 `--config`보다 우선합니다.
 
+탭 순서: **Connection** (첫 탭) → 스폰 포즈 → 실행 → 시간·날씨 → 트래픽.
+
+- **Connection** (시나리오 Case A/B/C — README §3):
+  - Bridge role `CARLA client control`(기본, Case A): 이 PC가 CARLA 서버에 **2000/2001**로 붙고 bridge(DDS).
+    Mode / dial IP / CARLA running 숨김(항상 Y). CARLA host/port → Connect.
+  - Bridge role `Remote Connection`(Case B/C, **85xx**): Mode·CARLA running 표시. param은
+    `wired_rtsp_broadcast` 권장.
+    - **Mode `server`**: 이 PC가 listen (MediaMTX 로컬). CARLA Y → bridge listen; CARLA N → RTSP stream listen.
+    - **Mode `client`**: dial 대상 IP. CARLA N → **CARLA client IP** + RTSP stream dial;
+      CARLA Y → **Server host IP** + bridge dial.
+    - Case B(NAT): 원격=server+N, CARLA PC=client+Y+Server host=공인 IP.
+    - Case C(LAN 85xx): CARLA=server+Y, 다른 PC=client+N+**CARLA client IP**.
 - **지도 조작**: 왼쪽 클릭은 아래 "지도 클릭" 동작, 오른쪽(또는 가운데) 드래그는 이동, 휠은 커서 위치
   중심 확대입니다. 상단 `전체 보기`, `EGO로 이동`과 `EGO 따라가기` 토글로 시점을 바꿉니다.
 - **HD 맵**: `지도 레이어`의 `HD 맵` 콤보박스에서 `maps/` 아래 SHP 폴더(국토지리정보원 정밀도로지도

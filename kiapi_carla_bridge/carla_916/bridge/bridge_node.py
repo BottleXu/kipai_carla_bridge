@@ -129,7 +129,11 @@ class CarlaSimpleBridge(Node):
         self.passive, self.attach = self.modes.passive, self.modes.attach
         self.attach_sensors, self.attach_timeout = self.modes.attach_sensors, self.modes.attach_timeout
         self.transform, self.publish = self.modes.transform, self.modes.publish
-        self.pose_frame = 'carla_truth' if self.publish == 'evaluate' else 'map'
+        if self.publish == 'evaluate':
+            self.pose_frame = ('osm_based_truth' if self.modes.evaluate_truth_source == 'osm_based_truth'
+                               else 'carla_truth')
+        else:
+            self.pose_frame = 'map'
         if self.enable_control:
             self.create_subscription(CarlaEgoVehicleControl, self.topic_prefix + '/vehicle_control_cmd',
                                      self._on_control_cmd, 10)
@@ -141,7 +145,8 @@ class CarlaSimpleBridge(Node):
         self._resolve_modes()
         if self.publish in ('gnss', 'truth_utm'):
             self.utm = UtmProjector()
-        elif self.publish in OSM_PUBLISH_MODES:
+        elif (self.publish in OSM_PUBLISH_MODES or
+              (self.publish == 'evaluate' and self.modes.evaluate_truth_source == 'osm_based_truth')):
             self.utm = load_map_projector_info(self._map_projector_info_path())
         log.info('connecting to CARLA at {}:{}'.format(self.host, self.port))
         self.client = carla.Client(self.host, self.port)
@@ -178,13 +183,20 @@ class CarlaSimpleBridge(Node):
 
         self.sync = self.world.get_settings().synchronous_mode
         self.sim_time = self.world.get_snapshot().timestamp.elapsed_seconds
-        if self.publish in TRUTH_GEO_PUBLISH_MODES:
-            self.carla_map = self.world.get_map()
-            try:
-                self.geo_reference = load_opendrive_georeference(self.carla_map.to_opendrive())
-                log.info('mode.publish {}: ego position via {}'.format(self.publish, self.geo_reference.description))
-            except ValueError as e:
-                log.warn('mode.publish {}: {}; using carla.Map.transform_to_geolocation'.format(self.publish, e))
+        self.carla_map = self.world.get_map()
+        try:
+            self.geo_reference = load_opendrive_georeference(self.carla_map.to_opendrive())
+            if self.publish in TRUTH_GEO_PUBLISH_MODES or (self.publish == 'evaluate' and self.utm is not None):
+                log.info('mode.publish {} ({}): ego position via {}'.format(
+                    self.publish, self.pose_frame, self.geo_reference.description))
+            else:
+                log.info('GNSS NavSatFix via {}'.format(self.geo_reference.description))
+        except ValueError as e:
+            if self.publish in TRUTH_GEO_PUBLISH_MODES or (self.publish == 'evaluate' and self.utm is not None):
+                log.warn('mode.publish {}: {}; using carla.Map.transform_to_geolocation'.format(
+                    self.publish, e))
+            else:
+                log.warn('OpenDRIVE geoReference unavailable ({}); GNSS uses server lat/lon'.format(e))
         log.info('mode: {}; {} tick, {} vehicle, world {}'.format(
             describe(self.modes), 'passive' if self.passive else 'own', 'attach' if self.attach else 'own',
             'synchronous' if self.sync else 'asynchronous'))
@@ -316,6 +328,8 @@ class CarlaSimpleBridge(Node):
                 self.sensors.append(sensor)
 
         for sensor in self.sensors:
+            if isinstance(sensor, bridge_sensors.GnssSensor):
+                sensor.geo_reference = self.geo_reference
             sensor.start(direct_publish=not self.sync)
             log.info('sensor {} ({}) -> {}'.format(sensor.sensor_id, sensor.actor.type_id, sensor.topic))
         self.gnss_sensor = next((s for s in self.sensors if isinstance(s, bridge_sensors.GnssSensor)), None)
@@ -445,7 +459,7 @@ class CarlaSimpleBridge(Node):
 
         if self.publish in GNSS_PUBLISH_MODES:
             ego_pose = self._utm_pose(pose)
-        elif self.publish in TRUTH_GEO_PUBLISH_MODES:
+        elif self.publish in TRUTH_GEO_PUBLISH_MODES or (self.publish == 'evaluate' and self.utm is not None):
             ego_pose = self._truth_geo_pose(transform.location, pose)
         else:
             ego_pose = pose

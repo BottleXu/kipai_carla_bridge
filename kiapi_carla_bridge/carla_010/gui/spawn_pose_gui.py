@@ -36,6 +36,7 @@ import math
 import os
 import queue
 import shlex
+import shutil
 import signal
 import socket
 import struct
@@ -47,9 +48,10 @@ import time
 
 import numpy as np
 import yaml
-from PyQt5.QtCore import QDate, QLocale, QPointF, QRectF, Qt, QTimer, pyqtSignal
+from PyQt5.QtCore import QDate, QLocale, QPointF, QRectF, QRegExp, Qt, QTimer, pyqtSignal
 from PyQt5.QtGui import (
     QBrush, QColor, QDoubleValidator, QFont, QPainter, QPainterPath, QPen, QPolygonF,
+    QRegExpValidator,
 )
 from PyQt5.QtWidgets import (
     QApplication, QButtonGroup, QCheckBox, QComboBox, QDateEdit, QDoubleSpinBox, QFormLayout,
@@ -1515,7 +1517,7 @@ class SpawnPoseWindow(QMainWindow):
         self.sun_latlon = None
         self.time_flow_last = None
 
-        self.setWindowTitle('CARLA Spawn Pose')
+        self.setWindowTitle('CARLA Spawn Pose — kiapi_carla_bridge {}'.format(package_version()))
         self.resize(1600, 950)
         self.canvas = MapCanvas(self)
 
@@ -1524,6 +1526,7 @@ class SpawnPoseWindow(QMainWindow):
         cl.setContentsMargins(10, 10, 10, 10)
         cl.addLayout(self._build_top_bar())
         self.tabs = QTabWidget()
+        self.tabs.addTab(self._build_connection_panel(), 'Connection')
         self.tabs.addTab(self._build_side_panel(), '스폰 포즈')
         self.tabs.addTab(self._build_run_panel(), '실행')
         self.tabs.addTab(self._build_weather_panel(), '시간·날씨')
@@ -1571,23 +1574,6 @@ class SpawnPoseWindow(QMainWindow):
         self.conn_label = QLabel()
         top.addWidget(self.conn_label)
         top.addStretch(1)
-        key = QLabel('host')
-        key.setObjectName('key')
-        top.addWidget(key)
-        self.host_edit = QLineEdit(self.args.host)
-        self.host_edit.setFixedWidth(140)
-        top.addWidget(self.host_edit)
-        key = QLabel('port')
-        key.setObjectName('key')
-        top.addWidget(key)
-        self.port_edit = QLineEdit(str(self.args.port))
-        self.port_edit.setFixedWidth(64)
-        top.addWidget(self.port_edit)
-        btn_connect = QPushButton('연결')
-        btn_connect.setObjectName('primary')
-        btn_connect.clicked.connect(self.connect)
-        top.addWidget(btn_connect)
-        top.addSpacing(12)
         btn_fit = QPushButton('전체 보기')
         btn_fit.clicked.connect(self.fit_view)
         top.addWidget(btn_fit)
@@ -1595,6 +1581,206 @@ class SpawnPoseWindow(QMainWindow):
         self.btn_center.clicked.connect(self.center_on_ego)
         top.addWidget(self.btn_center)
         return top
+
+    def _build_connection_panel(self):
+        """Bridge role, Mode server/client, CARLA running (first tab; scenario Case A/B/C)."""
+        panel = QWidget()
+        pl = QVBoxLayout(panel)
+        pl.setContentsMargins(10, 8, 4, 0)
+        pl.setSpacing(10)
+
+        box = QGroupBox('Connection')
+        form = QFormLayout(box)
+        form.setSpacing(6)
+
+        self.bridge_role_combo = DarkComboBox()
+        self.bridge_role_combo.addItem('CARLA client control', 'carla_client')
+        self.bridge_role_combo.addItem('Remote Connection', 'remote_connection')
+        self.bridge_role_combo.setCurrentIndex(0)
+        form.addRow('Bridge role', self.bridge_role_combo)
+
+        self.connection_hint = QLabel()
+        self.connection_hint.setWordWrap(True)
+        self.connection_hint.setObjectName('key')
+        form.addRow('', self.connection_hint)
+
+        self.mux_mode_combo = DarkComboBox()
+        self.mux_mode_combo.addItem('server', 'server')
+        self.mux_mode_combo.addItem('client', 'client')
+        self.mux_mode_combo.setCurrentIndex(0)
+        form.addRow('Mode', self.mux_mode_combo)
+
+        self.server_host_row = QWidget()
+        server_row = QHBoxLayout(self.server_host_row)
+        server_row.setContentsMargins(0, 0, 0, 0)
+        self.server_host_edit = QLineEdit()
+        self.server_host_edit.setPlaceholderText('예: 121.185.x.x 또는 192.168.0.10')
+        self.server_host_edit.setValidator(QRegExpValidator(
+            QRegExp(
+                r'^$|^localhost$|^((25[0-5]|2[0-4]\d|[01]?\d\d?)\.){3}'
+                r'(25[0-5]|2[0-4]\d|[01]?\d\d?)$'),
+            self.server_host_edit))
+        server_row.addWidget(self.server_host_edit)
+        self.btn_server_connect = QPushButton('Connect')
+        self.btn_server_connect.setObjectName('primary')
+        self.btn_server_connect.setToolTip(
+            'Mode client: dial 대상 mux(8555) / RTSP(8554) 도달 확인')
+        self.btn_server_connect.clicked.connect(self._connect_server_host)
+        server_row.addWidget(self.btn_server_connect)
+        server_row.addStretch(1)
+        # Mode client + CARLA N → CARLA client IP; client + CARLA Y → Server host IP (Case B).
+        form.addRow('CARLA client IP', self.server_host_row)
+
+        self.carla_running_combo = DarkComboBox()
+        self.carla_running_combo.addItem('Y', 'Y')
+        self.carla_running_combo.addItem('N', 'N')
+        self.carla_running_combo.setCurrentIndex(0)
+        form.addRow('CARLA running', self.carla_running_combo)
+
+        self.host_edit = QLineEdit(self.args.host)
+        self.host_edit.setPlaceholderText('예: 192.168.0.10 또는 127.0.0.1')
+        form.addRow('CARLA host', self.host_edit)
+        self.carla_port_row = QWidget()
+        port_row = QHBoxLayout(self.carla_port_row)
+        port_row.setContentsMargins(0, 0, 0, 0)
+        self.port_edit = QLineEdit(str(self.args.port))
+        self.port_edit.setFixedWidth(80)
+        port_row.addWidget(self.port_edit)
+        self.btn_carla_connect = QPushButton('Connect')
+        self.btn_carla_connect.setObjectName('primary')
+        self.btn_carla_connect.clicked.connect(self.connect)
+        port_row.addWidget(self.btn_carla_connect)
+        port_row.addStretch(1)
+        form.addRow('CARLA port', self.carla_port_row)
+
+        self.bridge_role_combo.currentIndexChanged.connect(self._on_connection_ui_changed)
+        self.mux_mode_combo.currentIndexChanged.connect(self._on_connection_ui_changed)
+        self.carla_running_combo.currentIndexChanged.connect(self._on_connection_ui_changed)
+        pl.addWidget(box)
+        pl.addStretch(1)
+        self._on_connection_ui_changed()
+        return panel
+
+    @staticmethod
+    def _combo_data(combo, default=''):
+        """UserData of the current combo item, with text fallback if data is missing."""
+        data = combo.currentData()
+        if data is not None and data != '':
+            return str(data)
+        text = combo.currentText().strip()
+        by_text = {
+            'CARLA client control': 'carla_client',
+            'Remote Connection': 'remote_connection',
+            'server': 'server',
+            'client': 'client',
+            'Y': 'Y',
+            'N': 'N',
+        }
+        return by_text.get(text, default)
+
+    def _bridge_role(self):
+        """'carla_client' or 'remote_connection'."""
+        return self._combo_data(self.bridge_role_combo, 'carla_client')
+
+    def _bridge_role_remote(self):
+        """True when Bridge role is Remote Connection (85xx)."""
+        return self._bridge_role() == 'remote_connection'
+
+    def _bridge_role_connection(self):
+        """Alias for Remote Connection (kept for older call sites)."""
+        return self._bridge_role_remote()
+
+    def _mux_mode(self):
+        """'server' (listen) or 'client' (dial) — this PC."""
+        return self._combo_data(self.mux_mode_combo, 'server')
+
+    def _mux_is_client(self):
+        """True when Remote Connection + Mode client (this PC dials)."""
+        return self._bridge_role_remote() and self._mux_mode() == 'client'
+
+    def _mux_is_server(self):
+        """True when Remote Connection + Mode server (this PC listens)."""
+        return self._bridge_role_remote() and self._mux_mode() == 'server'
+
+    def _carla_running(self):
+        """True when this PC runs/controls the CARLA bridge (Y), or role is client control."""
+        if not self._bridge_role_remote():
+            return True
+        return self._combo_data(self.carla_running_combo, 'Y') == 'Y'
+
+    @staticmethod
+    def _normalize_host(host):
+        """Strip; map localhost to 127.0.0.1 for GStreamer/MediaMTX."""
+        value = (host or '').strip()
+        if value.lower() == 'localhost':
+            return '127.0.0.1'
+        return value
+
+    @staticmethod
+    def _is_loopback_host(host):
+        h = SpawnPoseWindow._normalize_host(host).lower()
+        return h in ('127.0.0.1', '::1') or h.startswith('127.')
+
+    def _server_host(self):
+        """Peer IP when Mode=client; empty defaults to 127.0.0.1 for same-PC tests."""
+        value = self._normalize_host(self.server_host_edit.text())
+        if not value and self._mux_is_client():
+            return '127.0.0.1'
+        return value
+
+    def _dial_host_label(self):
+        """Mode client dial target: CARLA client (Case C) or remote Server host (Case B)."""
+        if self._mux_is_client() and not self._carla_running():
+            return 'CARLA client IP'
+        return 'Server host IP'
+
+    def _set_form_row_visible(self, field, visible):
+        field.setVisible(visible)
+        form = field.parentWidget().layout() if field.parentWidget() is not None else None
+        if isinstance(form, QFormLayout):
+            label_w = form.labelForField(field)
+            if label_w is not None:
+                label_w.setVisible(visible)
+
+    def _set_form_row_label(self, field, text):
+        form = field.parentWidget().layout() if field.parentWidget() is not None else None
+        if isinstance(form, QFormLayout):
+            label_w = form.labelForField(field)
+            if label_w is not None:
+                label_w.setText(text)
+
+    def _on_connection_ui_changed(self, *_args):
+        remote = self._bridge_role_remote()
+        client = self._mux_is_client()
+        carla_y = self._carla_running()
+        dial_label = self._dial_host_label()
+        if remote:
+            self.connection_hint.setText(
+                'Remote Connection (85xx). Mode server=open ports; '
+                'client=dial {}.\n'
+                'Case C (LAN): other PC=client+CARLA N → CARLA client IP.\n'
+                'Case B (NAT): CARLA PC=client+CARLA Y → Server host=public IP.'.format(
+                    dial_label))
+        else:
+            self.connection_hint.setText(
+                'Case A: this PC dials CARLA server (2000/2001) and runs the bridge (DDS).')
+        for field in (self.mux_mode_combo, self.server_host_row, self.carla_running_combo):
+            self._set_form_row_visible(field, remote)
+        self._set_form_row_label(self.server_host_row, dial_label)
+        self.server_host_edit.setEnabled(remote and client)
+        self.btn_server_connect.setEnabled(remote and client)
+        self.btn_server_connect.setToolTip(
+            'Mode client: {} mux(8555) / RTSP(8554) 도달 확인'.format(dial_label))
+        for field in (self.host_edit, self.carla_port_row):
+            self._set_form_row_visible(field, carla_y)
+        self.host_edit.setEnabled(carla_y)
+        self.port_edit.setEnabled(carla_y)
+        self.btn_carla_connect.setEnabled(carla_y)
+        # port row label follows host_edit
+        if remote:
+            box = self.run_options.get('param') if hasattr(self, 'run_options') else None
+            if box is not None and box.findText('wired_rtsp_broadcast') >= 0:
+                self._prefer_combo(box, 'wired_rtsp_broadcast')
 
     def _build_side_panel(self):
         panel = QWidget()
@@ -2009,8 +2195,8 @@ class SpawnPoseWindow(QMainWindow):
         self.run_options['aw_config'] = card.add_option(config, 'config')
         frame = DarkComboBox()
         frame.addItems(SUBSCRIBE_MAP_FRAMES)
-        frame.setToolTip('Autoware map 좌표: osm (map_projector_info, 실차 kiapi_260107), utm (UTM52N), '
-                         'carla (맵 kiapi_260107_carla). 기본값은 vehicle config의 mode.subscribe.autoware.map_frame')
+        frame.setToolTip('Autoware map 좌표: osm (map_projector_info), utm (UTM52N), '
+                         'carla (CARLA 월드). 기본값은 vehicle config의 mode.subscribe.autoware.map_frame')
         frame.currentTextChanged.connect(self._refresh_run)
         self.run_options['aw_map_frame'] = card.add_option(frame, 'map')
 
@@ -3017,6 +3203,25 @@ class SpawnPoseWindow(QMainWindow):
         self._set_connection('connecting', '연결 중')
         self.worker.request('connect', self.host_edit.text().strip(), port)
 
+    def _connect_server_host(self):
+        """Remote client: probe dial-target mux (8555) and RTSP (8554)."""
+        host = self._server_host()
+        dial_label = self._dial_host_label()
+        if not host:
+            self.log('{}를 입력하세요'.format(dial_label), 'warn')
+            return
+        parts = []
+        ok_any = False
+        for port, label in ((8555, 'mux'), (8554, 'RTSP')):
+            try:
+                with socket.create_connection((host, port), timeout=2.0):
+                    parts.append('{}:{} {} OK'.format(host, port, label))
+                    ok_any = True
+            except OSError as e:
+                parts.append('{}:{} {} FAIL ({})'.format(host, port, label, e))
+        self.log('{} Connect: {}'.format(dial_label, '; '.join(parts)),
+                 'ok' if ok_any else 'warn')
+
     def _teleport(self):
         if self.ego is not None and self.pose is not None:
             self.worker.request('teleport', self.ego['id'], dict(self.pose))
@@ -3032,34 +3237,67 @@ class SpawnPoseWindow(QMainWindow):
 
     def _command(self, cid):
         """Command line of a card from the current options, or None with the reason."""
-        host = self.host_edit.text().strip()
+        host = self._normalize_host(self.host_edit.text())
         port = self.port_edit.text().strip()
-        if not host or not port.isdigit():
-            return None, 'host와 port(숫자)를 입력하세요'
+        if cid == 'bridge' and self._bridge_role_remote() and not self._carla_running():
+            return None, 'CARLA running=N: 이 PC에서는 bridge를 띄우지 않습니다 (RTSP stream만)'
+        if cid == 'rtsp_stream' and not self._bridge_role_remote():
+            return None, 'Case A(CARLA client control): RTSP stream은 쓰지 않습니다. Bridge role을 Remote Connection으로'
+        if cid != 'rtsp_stream' and (not host or not port.isdigit()):
+            return None, 'CARLA host와 port(숫자)를 입력하세요'
         o = self.run_options
         q = shlex.quote
         role = self.role_name()
         launch = 'ros2 launch kiapi_carla_bridge '
         params = 'params_file:=' + q(self._selected_config_path())
         if cid == 'bridge':
-            bridge_host = '127.0.0.1' if self._is_rtsp_broadcast() else host
+            remote = self._bridge_role_remote()
+            use_rtsp = remote or self._is_rtsp_broadcast()
+            if remote and not self._is_rtsp_broadcast():
+                return None, 'Remote Connection: 실행 탭 param을 wired_rtsp_broadcast로 고르세요'
+            if not host or not port.isdigit():
+                return None, 'CARLA host와 port(숫자)를 입력하세요'
+            # Case A: host:= CARLA host. Remote+server+Y: local CARLA → 127.0.0.1 when RTSP.
+            bridge_host = '127.0.0.1' if (use_rtsp and not self._mux_is_client()) else host
+            if use_rtsp and self._mux_is_client() and self._is_loopback_host(host):
+                bridge_host = '127.0.0.1'
             parts = [launch + 'kiapi_carla_bridge.launch.xml', params,
                      'host:=' + q(bridge_host), 'port:=' + port]
             if role:
                 parts.append('role_name:=' + q(role))
             parts += ['tracking_camera:=false', 'gui:=false'] + self._mode_args()
-            # Subscribe is a digital twin of external poses: never spawn NPC traffic.
             if o['transform'].currentText() == 'subscribe':
                 parts += ['num_vehicles:=0', 'num_walkers:=0']
             if o['from_spawn'].isChecked() and self.pose_spawn_index is not None:
                 parts.append('spawn_point_index:={}'.format(self.pose_spawn_index))
+            if remote and self._mux_is_client():
+                server = self._server_host()
+                if not server:
+                    return None, 'Mode client: {}를 입력하세요'.format(self._dial_host_label())
+                parts += ['mux_mode:=connect', 'mux_host:=' + q(server), 'rtsp_url_host:=' + q(server)]
+            elif remote and self._mux_is_server():
+                parts += ['mux_mode:=listen']
         elif cid == 'rtsp_stream':
             stream_path = bridge_config_path(o['stream_vehicle'].currentText(),
                                              o['stream_param'].currentText() or 'wireless_rtsp_stream')
             if not os.path.isfile(stream_path):
                 return None, 'stream config가 없습니다: {}'.format(stream_path)
             parts = [launch + 'kiapi_carla_rtsp_stream.launch.xml',
-                     'params_file:=' + q(stream_path), 'host:=' + q(host)]
+                     'params_file:=' + q(stream_path)]
+            if self._mux_is_server():
+                # Remote + server + CARLA N (or Y without bridge here): listen locally.
+                parts += ['mux_mode:=listen', 'rtsp_host:=127.0.0.1']
+            elif self._mux_is_client():
+                server = self._server_host()
+                if not server:
+                    return None, 'Mode client: {}를 입력하세요'.format(self._dial_host_label())
+                if self._carla_running():
+                    return None, (
+                        'Remote + client + CARLA Y: bridge가 dial 합니다. '
+                        'RTSP stream은 Mode server + CARLA N PC에서 실행하세요')
+                parts.append('host:=' + q(server))
+            else:
+                return None, 'Remote Connection + Mode를 확인하세요'
         elif cid == 'tracking':
             parts = [launch + 'kiapi_carla_tracking_camera.launch.xml', params, 'host:=' + q(host), 'port:=' + port]
             if role:
@@ -3126,14 +3364,38 @@ class SpawnPoseWindow(QMainWindow):
                     return
                 if reply == QMessageBox.Yes:
                     self.run_options['operation'].setCurrentText('attach')
-            if cid == 'bridge' and self._is_rtsp_broadcast():
+            use_rtsp = self._bridge_role_remote() or self._is_rtsp_broadcast()
+            if cid == 'bridge' and use_rtsp and self._carla_running():
+                if self._mux_is_client():
+                    server = self._server_host()
+                    self.log('Remote Connection / Mode client: mux/RTSP dial → {} '
+                             '(MediaMTX must run on server with stream)'.format(server))
+                    if self._is_loopback_host(server) and not self._ensure_mediamtx():
+                        return
+                elif self._mux_is_server():
+                    if not self._ensure_mediamtx():
+                        return
+                    self.log('Remote Connection / Mode server: RTSP/mux listen '
+                             '(host:=127.0.0.1, MediaMTX :8554)')
+            if cid == 'rtsp_stream' and self._mux_is_server():
+                # Show busy on the switch while MediaMTX starts (otherwise toggle looks stuck).
+                self.cards[cid].switch.set_state(False, True)
+                QApplication.processEvents()
                 if not self._ensure_mediamtx():
+                    QMessageBox.warning(
+                        self, title,
+                        'MediaMTX(:8554)를 기동하지 못했습니다.\n'
+                        'Mode server는 로컬 MediaMTX가 필요합니다.\n'
+                        'mediamtx를 PATH에 두거나:\n'
+                        '  scripts/docker_run_compose.sh mediamtx')
+                    self._refresh_run()
                     return
-                self.log('broadcast: RTSP/mux 송출, vehicle_control_cmd는 mux로 수신 '
-                         '(host:=127.0.0.1, MediaMTX :8554)')
+                self.log('RTSP stream / Mode server: MediaMTX :8554 + mux listen')
             command, error = self._command(cid)
             if command is None:
                 self.log('{}: {}'.format(title, error), 'warn')
+                QMessageBox.warning(self, title, error)
+                self._refresh_run()
                 return
             self.runner.start(cid, command)
             self.log('{} 시작: {}'.format(title, command))
@@ -3225,17 +3487,55 @@ class SpawnPoseWindow(QMainWindow):
         rtsp = config.get('rtsp')
         return isinstance(rtsp, dict) and bool(rtsp.get('enable'))
 
-    def _ensure_mediamtx(self):
-        """Start MediaMTX if nothing listens on :8554. Returns False if start failed."""
+    @staticmethod
+    def _mediamtx_listening():
         try:
             with socket.create_connection(('127.0.0.1', 8554), timeout=0.3):
                 return True
         except OSError:
-            pass
-        script = os.path.join(package_scripts_dir(), 'docker_run_compose.sh')
+            return False
+
+    def _wait_mediamtx(self, attempts=40):
+        """Poll :8554 until MediaMTX accepts connections."""
+        for _ in range(attempts):
+            if self._mediamtx_listening():
+                return True
+            time.sleep(0.25)
+            QApplication.processEvents()
+        return False
+
+    def _ensure_mediamtx(self):
+        """Start MediaMTX if nothing listens on :8554. Prefer local binary, then docker."""
+        if self._mediamtx_listening():
+            return True
+        scripts = package_scripts_dir()
+        yml = os.path.normpath(os.path.join(scripts, '..', 'docker', 'mediamtx.yml'))
+        mediamtx_bin = shutil.which('mediamtx')
+        if not mediamtx_bin:
+            for candidate in (os.path.expanduser('~/.local/bin/mediamtx'),
+                              '/usr/local/bin/mediamtx'):
+                if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+                    mediamtx_bin = candidate
+                    break
+        if mediamtx_bin:
+            cmd = [mediamtx_bin, yml] if os.path.isfile(yml) else [mediamtx_bin]
+            self.log('MediaMTX(:8554) 기동: {}'.format(' '.join(cmd)))
+            try:
+                with open('/tmp/kiapi_mediamtx.log', 'ab') as logf:
+                    subprocess.Popen(  # pylint: disable=consider-using-with
+                        cmd, stdout=logf, stderr=subprocess.STDOUT, start_new_session=True)
+            except OSError as e:
+                self.log('MediaMTX 기동 실패: {}'.format(e), 'warn')
+                return False
+            if self._wait_mediamtx():
+                return True
+            self.log('MediaMTX를 시작했지만 :8554에 연결되지 않습니다 '
+                     '(log: /tmp/kiapi_mediamtx.log)', 'warn')
+            return False
+        script = os.path.join(scripts, 'docker_run_compose.sh')
         if not os.path.isfile(script):
-            self.log('MediaMTX(:8554)가 없고 {}도 없습니다. '
-                     'scripts/docker_run_compose.sh mediamtx 를 먼저 실행하세요'.format(script), 'warn')
+            self.log('MediaMTX(:8554)가 없고 mediamtx 바이너리/{} 도 없습니다. '
+                     'mediamtx 설치 또는 scripts/docker_run_compose.sh mediamtx'.format(script), 'warn')
             return False
         self.log('MediaMTX(:8554) 기동: {} mediamtx'.format(script))
         try:
@@ -3249,13 +3549,10 @@ class SpawnPoseWindow(QMainWindow):
             self.log('MediaMTX 기동 실패 (exit {}): {}'.format(
                 completed.returncode, (completed.stdout or '').strip()[-500:]), 'warn')
             return False
-        for _ in range(20):
-            try:
-                with socket.create_connection(('127.0.0.1', 8554), timeout=0.3):
-                    return True
-            except OSError:
-                time.sleep(0.25)
-        self.log('MediaMTX를 시작했지만 :8554에 연결되지 않습니다. 브리지를 다시 시작해 보세요', 'warn')
+        if self._wait_mediamtx():
+            return True
+        self.log('MediaMTX를 시작했지만 :8554에 연결되지 않습니다. '
+                 'scripts/docker_run_compose.sh mediamtx 를 확인하세요', 'warn')
         return False
 
     def _read_view_defaults(self):
@@ -4017,6 +4314,29 @@ def load_bridge_config(path):
         if isinstance(value, dict) and 'ros__parameters' in value:
             return value['ros__parameters'] or {}
     return {}
+
+
+def package_version():
+    """kiapi_carla_bridge version from package.xml (installed share or source tree)."""
+    candidates = []
+    try:
+        from ament_index_python.packages import get_package_share_directory  # pylint: disable=import-outside-toplevel
+        candidates.append(os.path.join(get_package_share_directory('kiapi_carla_bridge'), 'package.xml'))
+    except Exception:  # pylint: disable=broad-except
+        pass
+    here = os.path.dirname(os.path.abspath(__file__))
+    candidates.append(os.path.normpath(os.path.join(here, '..', '..', '..', 'package.xml')))
+    for path in candidates:
+        if not os.path.isfile(path):
+            continue
+        try:
+            import xml.etree.ElementTree as ET  # pylint: disable=import-outside-toplevel
+            text = ET.parse(path).getroot().findtext('version')
+            if text:
+                return text.strip()
+        except Exception:  # pylint: disable=broad-except
+            continue
+    return '?'
 
 
 def _optional(cast):

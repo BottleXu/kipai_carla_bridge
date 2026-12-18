@@ -14,10 +14,12 @@
        description="mode.operation: own | attach | passive_attach | guest (guest: joins a server another bridge ticks, reads the _guest config, see docs/guest_mode.md)"/>
   <arg name="transform_mode" default="" description="mode.transform: publish | subscribe (010) | none"/>
   <arg name="publish_mode" default=""
-       description="mode.publish.select: direct (map) | evaluate (carla_truth) | gnss (map in UTM52N) | osm_based_gnss (map in the OSM map frame of map_projector_info) | truth_utm, osm_based_truth (like gnss, osm_based_gnss with the ground truth position, no GNSS sensor)"/>
+       description="mode.publish.select: direct (map) | evaluate (carla_truth or osm_based_truth via mode.publish.evaluate.truth_source) | gnss (map in UTM52N) | osm_based_gnss (map in the OSM map frame of map_projector_info) | truth_utm, osm_based_truth (like gnss, osm_based_gnss with the ground truth position, no GNSS sensor)"/>
   <arg name="subscribe_source" default="" description="mode.subscribe.select: autoware | teleop"/>
   <arg name="attach_sensors" default="" description="mode.attach.sensors: spawn | existing"/>
   <arg name="vehicle_id" default="" description="mode.subscribe.teleop.vehicle_id: teleop vehicle to follow"/>
+  <arg name="map_projector_info" default=""
+       description="mode.publish + mode.subscribe.autoware map_projector_info.yaml (empty keeps config); e.g. osm/kiapi_260107/map_projector_info.yaml"/>
 
   <arg name="guest" default="$(eval '&quot;true&quot; if &quot;$(var operation_mode)&quot;.strip().lower() == &quot;guest&quot; else &quot;false&quot;')"/>
   <arg name="exec_suffix" default="$(eval '&quot;&quot; if &quot;$(var version)&quot; == &quot;916&quot; else &quot;_$(var version)&quot;')"/>
@@ -38,6 +40,10 @@
   <arg name="num_vehicles" default="" description="Number of NPC vehicles"/>
   <arg name="num_walkers" default="" description="Number of NPC walkers"/>
   <arg name="enable_control" default="" description="Apply vehicle_control_cmd to CARLA"/>
+  <!-- RTSP/mux remote link: mux.mode listen (remote dials) | connect (bridge dials mux_host). -->
+  <arg name="mux_mode" default="" description="mux.mode: listen | connect"/>
+  <arg name="mux_host" default="" description="mux.host: remote PC when mux.mode=connect"/>
+  <arg name="rtsp_url_host" default="" description="rtsp.url_host: MediaMTX the bridge publishes to"/>
 
   <!-- The server has one spectator, which belongs to the host. -->
   <arg name="tracking_camera" default="$(eval '&quot;false&quot; if &quot;$(var guest)&quot; == &quot;true&quot; else &quot;true&quot;')"
@@ -67,6 +73,11 @@
     <param name="$(eval '&quot;mode.subscribe.select&quot; if &quot;$(var subscribe_source)&quot; else &quot;unset.mode.subscribe.select&quot;')" value="$(var subscribe_source)"/>
     <param name="$(eval '&quot;mode.attach.sensors&quot; if &quot;$(var attach_sensors)&quot; else &quot;unset.mode.attach.sensors&quot;')" value="$(var attach_sensors)"/>
     <param name="$(eval '&quot;mode.subscribe.teleop.vehicle_id&quot; if &quot;$(var vehicle_id)&quot; else &quot;unset.mode.subscribe.teleop.vehicle_id&quot;')" value="$(var vehicle_id)"/>
+    <param name="$(eval '&quot;mode.publish.map_projector_info&quot; if &quot;$(var map_projector_info)&quot; else &quot;unset.mode.publish.map_projector_info&quot;')" value="$(var map_projector_info)"/>
+    <param name="$(eval '&quot;mode.subscribe.autoware.map_projector_info&quot; if &quot;$(var map_projector_info)&quot; else &quot;unset.mode.subscribe.autoware.map_projector_info&quot;')" value="$(var map_projector_info)"/>
+    <param name="$(eval '&quot;mux.mode&quot; if &quot;$(var mux_mode)&quot; else &quot;unset.mux.mode&quot;')" value="$(var mux_mode)"/>
+    <param name="$(eval '&quot;mux.host&quot; if &quot;$(var mux_host)&quot; else &quot;unset.mux.host&quot;')" value="$(var mux_host)"/>
+    <param name="$(eval '&quot;rtsp.url_host&quot; if &quot;$(var rtsp_url_host)&quot; else &quot;unset.rtsp.url_host&quot;')" value="$(var rtsp_url_host)"/>
     <!-- A guest never touches the host's tick, world settings, map or NPC traffic, whatever the
          config and the arguments above say. -->
     <param name="$(eval '&quot;mode.operation&quot; if &quot;$(var guest)&quot; == &quot;true&quot; else &quot;unset.guest.operation&quot;')" value="guest"/>

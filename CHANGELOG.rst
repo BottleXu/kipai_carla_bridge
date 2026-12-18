@@ -2,6 +2,68 @@
 Changelog for package kiapi_carla_bridge
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+1.4.0 (2026-12-18)
+------------------
+* GNSS ``NavSatFix``: recompute lat/lon/alt from the sensor transform and OpenDRIVE
+  ``geoReference`` (CARLA y negated). UE/CARLA server GNSS can omit that flip on UTM maps
+  (KIAPI), so published fixes were south of the vector map while ``evaluate``/``direct``
+  odometry matched. ``gnss`` / ``osm_based_gnss`` ``latest_fix`` use the corrected values;
+  CARLA GNSS ``noise_*`` is not applied when the header is available. Docs and unit test
+  updated.
+
+* ``mode.publish.evaluate.truth_source``: ``carla`` (default, frame ``carla_truth``, CARLA XY)
+  or ``osm_based_truth`` (frame ``osm_based_truth``, OSM local pose; needs
+  ``mode.publish.map_projector_info``). Same evaluate TF tree
+  (``map -> <truth> -> ego``) with selectable truth coordinates. ``wired_rtsp_broadcast.yaml``
+  uses ``select: evaluate`` and ``truth_source: osm_based_truth``. Docs:
+  ``docs/localization_modes.md``, ``docs/config.md``.
+
+* RTSP chase camera ``rgb_chase`` on ``ioniq5`` broadcast/stream configs (pose matches spectator
+  chase: 8 m behind, 3 m up, pitch −15°, FOV 90°, 1280×720). Path
+  ``rtsp://…/carla/rgb_chase``; stream topic
+  ``/carla/ego_vehicle/rgb_chase/image/compressed``.
+
+* Docker: install ``ros-*-compressed-image-transport`` so RViz Image can use transport
+  ``compressed`` on ``/carla/.../image`` from the RTSP stream node.
+* Image ``kiapi/carla_bridge:1.4.0``.
+
+1.3.0 (2026-12-16)
+------------------
+* RTSP / sensor mux TCP connection direction (NAT-friendly). Frame roles unchanged;
+  only who **listens** vs **dials** changes. Launch override names stay ``listen`` / ``connect``.
+
+  * Bridge (producer): ``mux.mode`` ``listen`` (default) or ``connect`` (dials ``mux.host``;
+    usually also ``rtsp.url_host`` when MediaMTX is on the peer).
+  * Stream (consumer): ``mux_mode`` ``connect`` (default) or ``listen`` (``mux_bind``;
+    ``rtsp_host:=127.0.0.1`` when MediaMTX is local).
+  * Launch overrides: bridge ``mux_mode``, ``mux_host``, ``rtsp_url_host``;
+    stream ``mux_mode``, ``mux_bind``, ``rtsp_host`` / ``host:=``.
+
+* Spawn pose GUI **Connection** tab (scenario-based; replaces Stream direction /
+  Remote to CARLA / CARLA to Remote wording):
+
+  * Bridge role ``CARLA client control`` (Case A, ports 2000/2001, DDS bridge) or
+    ``Remote Connection`` (85xx RTSP/mux).
+  * Remote Connection: **Mode** ``server`` (this PC listens) / ``client`` (dial
+    **Server host IP**); **CARLA running** Y/N (N rejects bridge; RTSP stream only).
+  * Launch map: server → ``mux_mode:=listen`` + MediaMTX; client + CARLA Y → bridge
+    ``connect``; client + CARLA N → stream ``host:=`` Server host.
+  * MediaMTX auto-start prefers local ``mediamtx`` binary, then docker compose;
+    Mode server RTSP stream toggle shows a warning if :8554 cannot be opened.
+
+* Scenarios (README §3):
+
+  * **Case A** (LAN default): other PC = CARLA client control → bridge on 2001.
+  * **Case B** (NAT): remote = Mode server + CARLA N + stream listen;
+    CARLA PC = Mode client + CARLA Y + bridge dial to public IP.
+  * **Case C** (LAN 85xx): CARLA = Mode server + CARLA Y + bridge listen;
+    other PC = Mode client + CARLA N + stream dial.
+
+* Config comments: ``wired_rtsp_broadcast.yaml`` ``mux.mode`` / ``mux.host``;
+  ``wireless_rtsp_stream.yaml`` ``mux_mode`` / ``mux_bind``.
+* Docs: README §3 Case A/B/C; ``docs/config.md``; ``docs/spawn_pose_gui.md``.
+* Tests: producer ``connect`` + consumer ``listen`` downlink/uplink round-trip.
+
 1.2.1 (2026-12-15)
 ------------------
 * Sensor mux dual TCP channels so large LiDAR frames do not stall small topics on Wi‑Fi:

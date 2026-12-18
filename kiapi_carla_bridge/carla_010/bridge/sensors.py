@@ -393,6 +393,9 @@ class GnssSensor(BridgeSensor):
         self.pub = self.node.create_bridge_publisher(NavSatFix, self.topic, 10)
         self._fix_lock = threading.Lock()
         self._latest_fix = None
+        # OpenDRIVE geoReference: when set, lat/lon/alt are recomputed from the sensor transform
+        # (CARLA server GNSS can omit the OpenDRIVE y negation on UTM maps).
+        self.geo_reference = None
 
     @property
     def latest_fix(self):
@@ -401,16 +404,20 @@ class GnssSensor(BridgeSensor):
             return self._latest_fix
 
     def publish(self, measurement):
+        if self.geo_reference is not None:
+            loc = measurement.transform.location
+            latitude, longitude, altitude = self.geo_reference.geolocation(loc.x, loc.y, loc.z)
+        else:
+            latitude, longitude, altitude = measurement.latitude, measurement.longitude, measurement.altitude
         with self._fix_lock:
-            self._latest_fix = (measurement.latitude, measurement.longitude, measurement.altitude,
-                                measurement.timestamp)
+            self._latest_fix = (latitude, longitude, altitude, measurement.timestamp)
         msg = NavSatFix()
         msg.header = make_header(self.frame_id, measurement.timestamp)
         msg.status.status = NavSatStatus.STATUS_FIX
         msg.status.service = NavSatStatus.SERVICE_GPS
-        msg.latitude = measurement.latitude
-        msg.longitude = measurement.longitude
-        msg.altitude = measurement.altitude
+        msg.latitude = latitude
+        msg.longitude = longitude
+        msg.altitude = altitude
         msg.position_covariance_type = NavSatFix.COVARIANCE_TYPE_UNKNOWN
         self.pub.publish(msg)
 

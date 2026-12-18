@@ -8,13 +8,21 @@
        description="Full path of the receive config, instead of network/vehicle"/>
 
   <!-- Empty arguments keep the value from the config file. -->
-  <arg name="host" default="" description="IP of the CARLA PC (sets rtsp_host and mux_host)"/>
+  <arg name="host" default="" description="IP of the CARLA PC (sets rtsp_host and mux_host when those args are empty; mux_host skipped if mux_mode=listen)"/>
+  <arg name="mux_mode" default="" description="mux_mode: connect (dial CARLA) | listen (accept bridge)"/>
+  <arg name="mux_bind" default="" description="mux_bind when mux_mode=listen"/>
+  <arg name="rtsp_host" default="" description="Override rtsp_host (e.g. 127.0.0.1 when MediaMTX is local)"/>
   <arg name="jpeg_quality" default="" description="JPEG quality of the CompressedImage (1-100)"/>
+
+  <let name="rtsp_host_value" value="$(eval '&quot;$(var rtsp_host)&quot; if &quot;$(var rtsp_host)&quot; else &quot;$(var host)&quot;')"/>
+  <let name="set_mux_host" value="$(eval '&quot;true&quot; if &quot;$(var host)&quot; and &quot;$(var mux_mode)&quot; != &quot;listen&quot; else &quot;false&quot;')"/>
 
   <node pkg="kiapi_carla_bridge" exec="carla_rtsp_stream_010" name="carla_rtsp_stream" output="screen">
     <param from="$(var params_file)"/>
-    <param name="$(eval '&quot;rtsp_host&quot; if &quot;$(var host)&quot; else &quot;unset.rtsp_host&quot;')" value="$(var host)"/>
-    <param name="$(eval '&quot;mux_host&quot; if &quot;$(var host)&quot; else &quot;unset.mux_host&quot;')" value="$(var host)"/>
+    <param name="$(eval '&quot;rtsp_host&quot; if &quot;$(var rtsp_host_value)&quot; else &quot;unset.rtsp_host&quot;')" value="$(var rtsp_host_value)"/>
+    <param name="$(eval '&quot;mux_host&quot; if &quot;$(var set_mux_host)&quot; == &quot;true&quot; else &quot;unset.mux_host&quot;')" value="$(var host)"/>
+    <param name="$(eval '&quot;mux_mode&quot; if &quot;$(var mux_mode)&quot; else &quot;unset.mux_mode&quot;')" value="$(var mux_mode)"/>
+    <param name="$(eval '&quot;mux_bind&quot; if &quot;$(var mux_bind)&quot; else &quot;unset.mux_bind&quot;')" value="$(var mux_bind)"/>
     <param name="$(eval '&quot;jpeg_quality&quot; if &quot;$(var jpeg_quality)&quot; else &quot;unset.jpeg_quality&quot;')" value="$(var jpeg_quality)"/>
   </node>
 </launch>

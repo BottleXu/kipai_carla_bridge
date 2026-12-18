@@ -137,6 +137,8 @@ class RtspStreamNode(Node):
         self.rtsp_port = int(self.declare_parameter('rtsp_port', 8554).value)
         self.path_prefix = str(self.declare_parameter('path_prefix', 'carla').value)
         self.mux_enable = to_bool(self.declare_parameter('mux_enable', True).value)
+        self.mux_mode = str(self.declare_parameter('mux_mode', 'connect').value or 'connect').strip().lower()
+        self.mux_bind = str(self.declare_parameter('mux_bind', '0.0.0.0').value)
         self.mux_host = str(self.declare_parameter('mux_host', '127.0.0.1').value)
         self.mux_port = int(self.declare_parameter('mux_port', 8555).value)
         self.mux_lidar_port = int(self.declare_parameter('mux_lidar_port', 8556).value)
@@ -167,15 +169,23 @@ class RtspStreamNode(Node):
         if self.mux_enable:
             if self.mux_port == self.mux_lidar_port:
                 raise ValueError('mux_port and mux_lidar_port are both {}'.format(self.mux_port))
+            if self.mux_mode not in ('listen', 'connect'):
+                raise ValueError("mux_mode must be 'listen' or 'connect', got {!r}".format(self.mux_mode))
+            if self.mux_mode == 'connect' and not str(self.mux_host or '').strip():
+                raise ValueError('mux_mode connect needs mux_host')
             self.mux = sensor_mux.DualMuxClient(
-                self.mux_host, self.mux_port, self.mux_lidar_port, log, self._on_mux_frame)
+                self.mux_host, self.mux_port, self.mux_lidar_port, log, self._on_mux_frame,
+                mode=self.mux_mode, bind=self.mux_bind)
             self.mux.start()
-            log.info('sensor mux {}:{} (small) + {}:{} (lidar)'.format(
-                self.mux_host, self.mux_port, self.mux_host, self.mux_lidar_port))
+            if self.mux_mode == 'listen':
+                log.info('sensor mux mode=listen bind={} small=:{} lidar=:{}'.format(
+                    self.mux_bind, self.mux_port, self.mux_lidar_port))
+            else:
+                log.info('sensor mux mode=connect {}:{} (small) + {}:{} (lidar)'.format(
+                    self.mux_host, self.mux_port, self.mux_host, self.mux_lidar_port))
             if self.control_topic:
                 self.create_subscription(CarlaEgoVehicleControl, self.control_topic, self._on_control, 10)
-                log.info('{} -> sensor mux {}:{} (small)'.format(
-                    self.control_topic, self.mux_host, self.mux_port))
+                log.info('{} -> sensor mux small uplink'.format(self.control_topic))
 
     def _publisher(self, type_str, topic, latched):
         with self._pubs_lock:
