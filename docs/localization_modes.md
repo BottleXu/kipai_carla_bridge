@@ -120,8 +120,8 @@ pointcloud 맵과 좌표가 맞습니다.
 
 ### `osm_based_truth`
 
-`osm_based_gnss`와 같은 OSM 맵 로컬 좌표계에 `truth_utm`과 같은 정답 위치를 씁니다. KIAPI 맵에서는 GNSS
-측정과 1~3 cm 이내로 같습니다.
+`osm_based_gnss`와 같은 OSM 맵 로컬 좌표계에 `truth_utm`과 같은 정답 위치를 씁니다. GNSS
+`NavSatFix`도 같은 OpenDRIVE 헤더로 재계산하므로 KIAPI에서는 두 모드가 맞습니다.
 
 ### `mode.transform none`
 
@@ -166,7 +166,8 @@ map_origin:
 
 ### OpenDRIVE geoReference 처리
 
-`truth_utm`과 `osm_based_truth`는 CARLA 위치를 위도/경도로 바꿀 때 맵 OpenDRIVE 헤더를 직접 읽습니다.
+`truth_utm` / `osm_based_truth`의 정답 위치와 `sensor.other.gnss`의 `NavSatFix`는 맵 OpenDRIVE 헤더로
+위도/경도/고도를 계산합니다.
 
 - `geoReference` proj 문자열(KIAPI: `+proj=utm +zone=52 +datum=WGS84 +units=m +no_defs`)
 - `offset` (KIAPI: x 444800, y 3944600, z 40)
@@ -174,11 +175,13 @@ map_origin:
 
 CARLA Python 클라이언트의 `carla.Map.transform_to_geolocation`은 `+lat_0=... +lon_0=...` 형식만 읽고,
 proj 문자열은 읽지 못해 기본 원점으로 계산합니다. 로그의 `WARNING: cannot parse georeference`가 이
-경고이며, 브리지는 이 함수 대신 헤더를 직접 쓰므로 무시해도 됩니다. 서버의 GNSS 센서는 proj 문자열을
-제대로 따릅니다.
+경고이며, 브리지는 이 함수 대신 헤더를 직접 쓰므로 무시해도 됩니다.
 
-헤더에 `+proj=` 문자열이 없거나 offset `hdg`가 0이 아닌 맵에서는 경고를 남기고
-`transform_to_geolocation`으로 대신 계산합니다. 이 경우에는 `osm_based_gnss` 결과와 비교해 확인하세요.
+UE/CARLA 서버 GNSS는 UTM 맵에서 OpenDRIVE `y` 반전을 빼먹는 경우가 있습니다(KIAPI에서 odom과
+남북으로 어긋남). 그래서 브리지는 서버가 준 lat/lon을 쓰지 않고, GNSS 센서 transform + OpenDRIVE
+헤더로 `NavSatFix`를 다시 계산합니다. 이 경우 CARLA GNSS `noise_*` 속성은 발행 값에 반영되지
+않습니다. 헤더에 `+proj=`가 없거나 offset `hdg`가 0이 아니면 경고 후 서버 lat/lon(또는 truth 모드의
+`transform_to_geolocation`)으로 넘어갑니다.
 
 ## 모드 고르기
 

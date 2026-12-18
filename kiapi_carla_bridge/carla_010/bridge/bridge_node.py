@@ -286,13 +286,20 @@ class CarlaSimpleBridge(Node):
 
         self.sync = self.world.get_settings().synchronous_mode
         self.sim_time = self.world.get_snapshot().timestamp.elapsed_seconds
-        if self.publish in TRUTH_GEO_PUBLISH_MODES:
-            self.carla_map = self.world.get_map()
-            try:
-                self.geo_reference = load_opendrive_georeference(self.carla_map.to_opendrive())
-                log.info('mode.publish {}: ego position via {}'.format(self.publish, self.geo_reference.description))
-            except ValueError as e:
-                log.warn('mode.publish {}: {}; using carla.Map.transform_to_geolocation'.format(self.publish, e))
+        self.carla_map = self.world.get_map()
+        try:
+            self.geo_reference = load_opendrive_georeference(self.carla_map.to_opendrive())
+            if self.publish in TRUTH_GEO_PUBLISH_MODES:
+                log.info('mode.publish {}: ego position via {}'.format(
+                    self.publish, self.geo_reference.description))
+            else:
+                log.info('GNSS NavSatFix via {}'.format(self.geo_reference.description))
+        except ValueError as e:
+            if self.publish in TRUTH_GEO_PUBLISH_MODES:
+                log.warn('mode.publish {}: {}; using carla.Map.transform_to_geolocation'.format(
+                    self.publish, e))
+            else:
+                log.warn('OpenDRIVE geoReference unavailable ({}); GNSS uses server lat/lon'.format(e))
         if self.transform == 'subscribe':
             self.external_pose = ExternalPose(self, self.world.get_map(), self.modes.subscribe)
         log.info('mode: {}; {} tick, {} vehicle, world {}'.format(
@@ -472,6 +479,8 @@ class CarlaSimpleBridge(Node):
                 self.sensors.append(sensor)
 
         for sensor in self.sensors:
+            if isinstance(sensor, bridge_sensors.GnssSensor):
+                sensor.geo_reference = self.geo_reference
             sensor.start(direct_publish=not self.sync)
             log.info('sensor {} ({}) -> {}'.format(sensor.sensor_id, sensor.actor.type_id, sensor.topic))
         self.gnss_sensor = next((s for s in self.sensors if isinstance(s, bridge_sensors.GnssSensor)), None)

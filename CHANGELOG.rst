@@ -2,6 +2,15 @@
 Changelog for package kiapi_carla_bridge
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+1.4.0 (2026-12-18)
+------------------
+* GNSS ``NavSatFix``: recompute lat/lon/alt from the sensor transform and OpenDRIVE
+  ``geoReference`` (CARLA y negated). UE/CARLA server GNSS can omit that flip on UTM maps
+  (KIAPI), so published fixes were south of the vector map while ``evaluate``/``direct``
+  odometry matched. ``gnss`` / ``osm_based_gnss`` ``latest_fix`` use the corrected values;
+  CARLA GNSS ``noise_*`` is not applied when the header is available. Docs and unit test
+  updated. Image ``kiapi/carla_bridge:1.4.0``.
+
 1.3.0 (2026-12-16)
 ------------------
 * RTSP / sensor mux TCP connection direction (NAT-friendly). Frame roles unchanged;
