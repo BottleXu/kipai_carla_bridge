@@ -12,7 +12,6 @@
 projector_type: LocalCartesianUTM
 vertical_datum: WGS84
 map_origin:
-  latitude: 35.6470846 # [deg]
-  longitude: 128.4019872 # [deg]
-  # lanelet2_map.osm and pointcloud_map.pcd are lowered by 47 m (osm_offset.py)
-  altitude: 47.0 # [m]
+  latitude: 35.643683   # [deg]  (35.6436827499)
+  longitude: 128.390270 # [deg]  (128.3902699087)
+  altitude: 40.0  
