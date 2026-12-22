@@ -19,6 +19,8 @@
     ego_collisions: false
 
     enable_control: true
+    # true: ego vehicle starts driving with the CARLA Traffic Manager autopilot
+    autopilot: false
     cmd_timeout: 0.5
     wait_for_command: false
 

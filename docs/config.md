@@ -203,6 +203,7 @@ for i, p in enumerate(c.get_world().get_map().get_spawn_points()): print(i, p.lo
 | `enable_control` | `true` | `/carla/<role>/vehicle_control_cmd`를 구독해 차량에 적용 (`mode.transform subscribe`에서는 끔) |
 | `cmd_timeout` | `0.5` | 이 시간(시뮬레이션 시간) 동안 명령이 없으면 브레이크 |
 | `wait_for_command` | `false` | 매 tick 후 새 명령이 올 때까지 다음 tick을 멈춤 (제어기와 lock-step) |
+| `autopilot` | `false` | `true`면 ego 차량을 Traffic Manager(`tm_port`) autopilot에 등록해 CARLA autopilot으로 주행. 이때 `vehicle_control_cmd`는 적용하지 않음. `mode.transform subscribe`에서는 차량 물리가 꺼져 있어 사용하지 않음. attach한 차량은 브리지 종료 때 autopilot을 끔. launch 인자 `autopilot:=true`로 덮어쓸 수 있음. GUI 트래픽 탭의 `ego autopilot`은 이 값과 별개로 ego 차량의 autopilot을 켜고 끔. 실행 중에는 `ros2 param set /carla_simple_bridge autopilot true` 또는 `false`로 바꿀 수 있음 |
 
 ### mode
 

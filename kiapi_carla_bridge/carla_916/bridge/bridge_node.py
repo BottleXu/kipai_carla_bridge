@@ -24,6 +24,7 @@ from ament_index_python.packages import get_package_share_directory
 import rclpy
 from rclpy.executors import ExternalShutdownException, MultiThreadedExecutor
 from rclpy.node import Node
+from rcl_interfaces.msg import SetParametersResult
 from tf2_ros import StaticTransformBroadcaster, TransformBroadcaster
 
 from carla_msgs.msg import CarlaEgoVehicleControl, CarlaEgoVehicleStatus
@@ -62,6 +63,14 @@ class CarlaSimpleBridge(Node):
         self.spawn_point = str(self._param('spawn_point', '') or '')
         self.spawn_point_index = int(self._param('spawn_point_index', 0))
         self.enable_control = to_bool(self._param('enable_control', True))
+        # true: ego vehicle drives with the CARLA Traffic Manager autopilot.
+        self.autopilot = to_bool(self._param('autopilot', False))
+        self._autopilot_active = False
+        self._autopilot_request = None
+        self._autopilot_lock = threading.Lock()
+        if not self.has_parameter('autopilot'):
+            self.declare_parameter('autopilot', self.autopilot)
+        self.add_on_set_parameters_callback(self._on_set_parameters)
         self.cmd_timeout = float(self._param('cmd_timeout', 0.5))
         self.wait_for_command = to_bool(self._param('wait_for_command', False))
         self.num_vehicles = int(self._param('num_vehicles', 0))
@@ -136,6 +145,10 @@ class CarlaSimpleBridge(Node):
                                else 'carla_truth')
         else:
             self.pose_frame = 'map'
+        if self.autopilot and self.enable_control:
+            self.get_logger().info('autopilot: vehicle_control_cmd is not applied')
+        # The subscription stays available so vehicle_control_cmd can be applied again if autopilot
+        # is turned off while the bridge is running. _apply_control ignores commands during autopilot.
         if self.enable_control:
             self.create_subscription(CarlaEgoVehicleControl, self.topic_prefix + '/vehicle_control_cmd',
                                      self._on_control_cmd, 10)
@@ -216,12 +229,53 @@ class CarlaSimpleBridge(Node):
             self._spawn_ego_vehicle()
             self._setup_sensors()
 
-        if self.num_vehicles > 0 or self.num_walkers > 0:
-            self.traffic = Traffic(self.client, self.world, log, tm_port=self.tm_port, seed=self.seed,
-                                   owns_tick=not self.passive and self.sync)
+        if self.num_vehicles > 0 or self.num_walkers > 0 or self.autopilot:
+            if self.traffic is None:
+                self.traffic = Traffic(self.client, self.world, log, tm_port=self.tm_port, seed=self.seed,
+                                       owns_tick=not self.passive and self.sync)
             exclude = self.vehicle.get_transform().location if self.vehicle is not None else None
             self.traffic.spawn_vehicles(self.num_vehicles, exclude)
             self.traffic.spawn_walkers(self.num_walkers)
+        self._enable_autopilot()
+
+    def _enable_autopilot(self):
+        """Register the ego vehicle with the Traffic Manager when autopilot is enabled."""
+        if not self.autopilot or self.vehicle is None:
+            return
+        if self.traffic is None:
+            self.traffic = Traffic(self.client, self.world, self.get_logger(), tm_port=self.tm_port,
+                                   seed=self.seed, owns_tick=not self.passive and self.sync)
+        self.vehicle.set_autopilot(True, self.traffic.tm_port)
+        self._autopilot_active = True
+        self.get_logger().info("ego vehicle '{}' drives with CARLA autopilot (Traffic Manager port {})".format(
+            self.role_name, self.traffic.tm_port))
+
+    def _on_set_parameters(self, params):
+        """Accept a runtime change of autopilot (ros2 param set); the bridge loop applies it."""
+        for param in params:
+            if param.name == 'autopilot':
+                with self._autopilot_lock:
+                    self._autopilot_request = to_bool(param.value)
+        return SetParametersResult(successful=True)
+
+    def _apply_autopilot_request(self):
+        with self._autopilot_lock:
+            requested = self._autopilot_request
+            self._autopilot_request = None
+        if requested is None or requested == self.autopilot:
+            return
+        self.autopilot = requested
+        if requested:
+            self._enable_autopilot()
+            if self.enable_control:
+                self.get_logger().info('autopilot: vehicle_control_cmd is not applied')
+            return
+        if self.vehicle is not None and self._autopilot_active:
+            port = self.traffic.tm_port if self.traffic is not None else self.tm_port
+            self.vehicle.set_autopilot(False, port)
+        self._autopilot_active = False
+        self.get_logger().info("ego vehicle '{}' autopilot off{}".format(
+            self.role_name, '; vehicle_control_cmd is applied again' if self.enable_control else ''))
 
     def start(self):
         self._thread = threading.Thread(target=self._loop, daemon=True)
@@ -362,6 +416,7 @@ class CarlaSimpleBridge(Node):
                     snapshot = self.world.wait_for_tick(self.tick_timeout)
                     frame = snapshot.frame
                 else:
+                    self._apply_autopilot_request()
                     self._apply_control()
                     frame = self.world.tick(self.tick_timeout)
                     snapshot = self.world.get_snapshot()
@@ -385,6 +440,7 @@ class CarlaSimpleBridge(Node):
                             sensor.update(frame, self.sim_time, delta, self.sensor_timeout)
 
                 if self.passive:
+                    self._apply_autopilot_request()
                     self._apply_control()
                 elif self.wait_for_command and self.enable_control:
                     self._wait_for_command()
@@ -437,6 +493,7 @@ class CarlaSimpleBridge(Node):
                 self.vehicle = actor
                 self.vehicle_owned = False
                 log.info("attached to vehicle '{}' {} (id {})".format(self.role_name, actor.type_id, actor.id))
+                self._enable_autopilot()
                 self._setup_sensors()
                 return False
         if time.monotonic() - self._search_start > self.attach_timeout:
@@ -544,7 +601,7 @@ class CarlaSimpleBridge(Node):
         self._cmd_event.set()
 
     def _apply_control(self):
-        if not self.enable_control or self.vehicle is None:
+        if not self.enable_control or self.autopilot or self.vehicle is None:
             return
         with self._cmd_lock:
             cmd = self._cmd
@@ -606,6 +663,12 @@ class CarlaSimpleBridge(Node):
         for sensor in self.sensors:
             sensor.destroy()
         self.sensors = []
+        if self.vehicle is not None and not self.vehicle_owned and self._autopilot_active:
+            try:
+                self.vehicle.set_autopilot(False, self.traffic.tm_port)
+                log.info('ego vehicle autopilot off')
+            except RuntimeError as e:
+                log.error('failed to turn the ego vehicle autopilot off: {}'.format(e))
         if self.vehicle is not None and self.vehicle_owned:
             try:
                 self.vehicle.destroy()

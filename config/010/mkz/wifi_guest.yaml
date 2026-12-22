@@ -33,6 +33,8 @@
 
     # Control
     enable_control: true
+    # true: ego vehicle starts driving with the CARLA Traffic Manager autopilot
+    autopilot: false
     # Brake if no command was received for this long [s, simulation time]
     cmd_timeout: 0.5
     # Not available for a guest: only the host can hold the tick.

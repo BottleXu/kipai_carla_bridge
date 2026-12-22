@@ -40,6 +40,7 @@
   <arg name="num_vehicles" default="" description="Number of NPC vehicles"/>
   <arg name="num_walkers" default="" description="Number of NPC walkers"/>
   <arg name="enable_control" default="" description="Apply vehicle_control_cmd to CARLA"/>
+  <arg name="autopilot" default="" description="Drive the ego vehicle with the CARLA Traffic Manager autopilot"/>
   <!-- RTSP/mux remote link: mux.mode listen (remote dials) | connect (bridge dials mux_host). -->
   <arg name="mux_mode" default="" description="mux.mode: listen | connect"/>
   <arg name="mux_host" default="" description="mux.host: remote PC when mux.mode=connect"/>
@@ -67,6 +68,7 @@
     <param name="$(eval '&quot;num_vehicles&quot; if &quot;$(var num_vehicles)&quot; else &quot;unset.num_vehicles&quot;')" value="$(var num_vehicles)"/>
     <param name="$(eval '&quot;num_walkers&quot; if &quot;$(var num_walkers)&quot; else &quot;unset.num_walkers&quot;')" value="$(var num_walkers)"/>
     <param name="$(eval '&quot;enable_control&quot; if &quot;$(var enable_control)&quot; else &quot;unset.enable_control&quot;')" value="$(var enable_control)"/>
+    <param name="$(eval '&quot;autopilot&quot; if &quot;$(var autopilot)&quot; else &quot;unset.autopilot&quot;')" value="$(var autopilot)"/>
     <param name="$(eval '&quot;mode.operation&quot; if &quot;$(var operation_mode)&quot; else &quot;unset.mode.operation&quot;')" value="$(var operation_mode)"/>
     <param name="$(eval '&quot;mode.transform&quot; if &quot;$(var transform_mode)&quot; else &quot;unset.mode.transform&quot;')" value="$(var transform_mode)"/>
     <param name="$(eval '&quot;mode.publish.select&quot; if &quot;$(var publish_mode)&quot; else &quot;unset.mode.publish.select&quot;')" value="$(var publish_mode)"/>

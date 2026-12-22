@@ -162,6 +162,13 @@ ros2 launch kiapi_carla_bridge kiapi_carla_bridge.launch.xml vehicle:=ioniq5 ope
 - ROS 환경이 source되지 않은 셸에서 GUI를 띄워도, 명령은 `/opt/ros/humble/setup.bash`와 이 워크스페이스의
   `install/setup.bash`를 source한 뒤 실행됩니다.
 
+**`트래픽` 탭**의 **ego 차량 autopilot**은 브리지 config의 `autopilot`과 별개인 기능입니다. `ego autopilot`을
+켜면 서버의 ego 차량(`role_name`)을 Traffic Manager autopilot으로 주행시키고, 끄면 autopilot을 해제합니다.
+실행 중인 브리지에는 `ros2 param set /carla_simple_bridge autopilot`으로 같은 값을 전달합니다. autopilot이
+켜져 있는 동안 브리지는 `vehicle_control_cmd`를 적용하지 않고, 끄면 다시 적용합니다. GUI에서 브리지를 시작할
+때는 이 토글 상태가 `autopilot:=true` 또는 `autopilot:=false`로 전달됩니다. 브리지 mode가 `subscribe`이면
+ego 차량 물리가 꺼져 있어 토글을 사용할 수 없습니다.
+
 **`트래픽` 탭**은 서버의 NPC 차량(`role_name` `autopilot`, 브리지가 띄운 것 포함)과 보행자를 Traffic Manager로
 제어합니다. GUI는 tick하지 않으므로 브리지 등 tick 클라이언트가 있을 때 바로 보입니다. TM은 트래픽 조작 시에만
 연결해 브리지가 TM-Server가 되도록 하고, GUI가 먼저 TM을 잡은 뒤에는 월드 sync에 맞춰 TM sync를 켭니다.

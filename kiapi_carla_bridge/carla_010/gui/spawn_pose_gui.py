@@ -991,6 +991,21 @@ class CarlaWorker(threading.Thread):
         self.events.put(('ok', 'NPC 보행자 id {} 스폰{}'.format(
             actor_id, '' if self.ticking else ' (world tick 후 나타남)')))
 
+    def _do_ego_autopilot(self, enabled):
+        if self.world is None or self.traffic is None:
+            self.events.put(('error', '서버에 연결되어 있지 않습니다'))
+            return
+        ego = None
+        for actor in self.world.get_actors().filter('vehicle.*'):
+            if actor.attributes.get('role_name') == self.role_name:
+                ego = actor
+                break
+        if ego is None:
+            self.events.put(('error', "role_name '{}' ego 차량이 없습니다".format(self.role_name)))
+            return
+        self.traffic.set_autopilot(ego.id, enabled)
+        self.events.put(('ego_autopilot', enabled, ego.id))
+
     def _do_traffic_set_autopilot(self, actor_id, enabled):
         traffic = self._traffic_or_error()
         if traffic is None:
@@ -2031,6 +2046,7 @@ class SpawnPoseWindow(QMainWindow):
         self.run_options['operation'].setToolTip(BRIDGE_MODE_OPTIONS[3][2])
         self.run_options['operation'].currentTextChanged.connect(self._refresh_run)
         toggle(bridge, 'from_spawn', '스폰 포인트에서 시작', row=3)
+        self.run_options['from_spawn'].stateChanged.connect(lambda _state: self._refresh_run())
         stream = self.cards['rtsp_stream']
         combo(stream, 'stream_vehicle', self.bridge_vehicles or ['ioniq5'], 'vehicle', row=0)
         combo(stream, 'stream_param', list_stream_params(self.bridge_vehicles[0] if self.bridge_vehicles else 'ioniq5')
@@ -2595,6 +2611,22 @@ class SpawnPoseWindow(QMainWindow):
         self.traffic_subscribe_hint.hide()
         pl.addWidget(self.traffic_subscribe_hint)
 
+        ego_box = QGroupBox('ego 차량 autopilot')
+        eg = QVBoxLayout(ego_box)
+        self.toggles['ego_autopilot'] = make_toggle('ego autopilot', False)
+        self.toggles['ego_autopilot'].setToolTip(
+            'ego 차량의 CARLA Traffic Manager autopilot을 켜거나 끕니다.\n'
+            '브리지 config의 autopilot 값과 별개로 동작합니다.\n'
+            '켜져 있는 동안 브리지는 vehicle_control_cmd를 적용하지 않습니다.')
+        self.toggles['ego_autopilot'].stateChanged.connect(self._on_ego_autopilot_changed)
+        eg.addWidget(self.toggles['ego_autopilot'])
+        self.ego_autopilot_status = QLabel(
+            '브리지 config와 별개로 ego 차량의 autopilot을 바꿉니다. 서버에 연결한 뒤 사용할 수 있습니다.')
+        self.ego_autopilot_status.setObjectName('hint')
+        self.ego_autopilot_status.setWordWrap(True)
+        eg.addWidget(self.ego_autopilot_status)
+        pl.addWidget(ego_box)
+
         count_box = QGroupBox('수량')
         cg = QGridLayout(count_box)
         cg.addWidget(QLabel('차량'), 0, 0)
@@ -2822,6 +2854,25 @@ class SpawnPoseWindow(QMainWindow):
         else:
             controllers = [data['controller_id']] if data.get('controller_id') else []
             self.worker.request('traffic_destroy', [], [data['id']], controllers)
+
+    def _on_ego_autopilot_changed(self, _state):
+        enabled = self.toggles['ego_autopilot'].isChecked()
+        if self.run_options['transform'].currentText() == 'subscribe' and enabled:
+            self.ego_autopilot_status.setText(
+                '브리지 mode가 subscribe이면 ego 차량 물리가 꺼져 있어 autopilot을 사용할 수 없습니다.')
+            return
+        self.worker.role_name = self.role_name()
+        self.worker.request('ego_autopilot', enabled)
+        value = 'true' if enabled else 'false'
+        # Running bridge: stop applying vehicle_control_cmd while autopilot drives, and resume it when off.
+        self.runner.run_once(
+            'bridge',
+            'if ros2 node list 2>/dev/null | grep -qx /carla_simple_bridge; then '
+            'ros2 param set /carla_simple_bridge autopilot {}; '
+            'else echo "브리지가 실행 중이 아니어서 CARLA의 ego 차량에만 적용했습니다"; fi'.format(value))
+        self.ego_autopilot_status.setText(
+            'ego autopilot {} 요청'.format('ON' if enabled else 'OFF'))
+        self._refresh_run()
 
     def _traffic_set_autopilot(self, enabled):
         actor_id = self._traffic_selected_vehicle_id()
@@ -3270,6 +3321,9 @@ class SpawnPoseWindow(QMainWindow):
                 parts += ['num_vehicles:=0', 'num_walkers:=0']
             if o['from_spawn'].isChecked() and self.pose_spawn_index is not None:
                 parts.append('spawn_point_index:={}'.format(self.pose_spawn_index))
+            ego_autopilot = (self.toggles['ego_autopilot'].isChecked()
+                             and o['transform'].currentText() != 'subscribe')
+            parts.append('autopilot:={}'.format('true' if ego_autopilot else 'false'))
             if remote and self._mux_is_client():
                 server = self._server_host()
                 if not server:
@@ -3839,6 +3893,9 @@ class SpawnPoseWindow(QMainWindow):
             o['publish'].setEnabled(transform == 'publish')
             o['subscribe'].setEnabled(transform == 'subscribe')
             o['vehicle_id'].setEnabled(transform == 'subscribe' and o['subscribe'].currentText() == 'teleop')
+        if 'ego_autopilot' in self.toggles:
+            self.toggles['ego_autopilot'].setEnabled(
+                self.connected and o['transform'].currentText() != 'subscribe')
         self._update_bridge_mode_visibility()
         for cid, button in self.camera_apply_buttons.items():
             button.setEnabled(snapshot[cid]['state'] in (pr.STARTING, pr.RUNNING))
@@ -4023,6 +4080,12 @@ class SpawnPoseWindow(QMainWindow):
         self.log(text)
 
     def _evt_ok(self, text):
+        self.log(text, 'ok')
+
+    def _evt_ego_autopilot(self, enabled, actor_id):
+        text = "ego 차량 '{}' (id {}) autopilot {}".format(
+            self.role_name(), actor_id, 'ON' if enabled else 'OFF')
+        self.ego_autopilot_status.setText(text)
         self.log(text, 'ok')
 
     def _evt_error(self, text):
