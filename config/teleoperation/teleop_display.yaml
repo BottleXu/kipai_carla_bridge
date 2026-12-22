@@ -20,11 +20,11 @@ vehicle_models:
     1:
       blueprint: vehicle.kiapi.ioniq5
 object_models:
-  unknown: vehicle.ambulance.ford
+  unknown: vehicle.dodge.charger
   truck: vehicle.ue4.chevrolet.impala
   bus: vehicle.fuso.mitsubishi
   pedestrian: walker.pedestrian.0030
-  bicycle: null
+  bicycle: vehicle.bh.crossbike
   car: null
 infra_cameras:
   default:

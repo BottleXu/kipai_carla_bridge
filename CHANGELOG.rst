@@ -4,6 +4,26 @@ Changelog for package kiapi_carla_bridge
 
 1.4.1 (2026-12-22)
 ------------------
+* Guest mode (``mode.operation: guest``): ROS topics are published under
+  ``/carla/ego_vehicle/...``, and TF frames and message ``frame_id`` values use
+  ``ego_vehicle``. The vehicle on the CARLA server keeps its ``role_name``
+  (``guest_vehicle``), which stays different from the host vehicle. Run the guest in a
+  ``ROS_DOMAIN_ID`` different from the host.
+
+* LiDAR with ``sensors.<name>.channel_angles``: the ray_cast actors of the channel groups
+  are spawned in one batch. Actors spawned one by one while another client keeps ticking,
+  as in guest mode, could start on different frames and publish on alternating frames, so
+  the merged ``PointCloud2`` on the LiDAR topic was never published and the
+  bridge loop waited for it.
+
+* ``carla_gui`` guest bridge card: select **mode** (``publish``/``subscribe``/``none``),
+  **vehicle** and **config** (default ``mkz`` / ``wifi_guest``). With ``publish``, select
+  the ego pose TF mode; with ``subscribe``, select the source (``autoware``/``teleop``) and,
+  for ``teleop``, the vehicle ID. The mode selections start from the ``mode`` block of the
+  chosen config. The **CARLA role_name** text input (default ``guest_vehicle``) sets the
+  ``role_name`` of the guest vehicle on the CARLA server. The guest bridge does not start
+  if this input is empty or equals the ``role_name`` of the spawn pose tab.
+
 * Ego vehicle velocity: publish ``geometry_msgs/TwistStamped`` on
   ``/carla/<role_name>/velocity`` (default ``/carla/ego_vehicle/velocity``).
   ``header.frame_id`` is ``base_link``; ``twist.linear`` and ``twist.angular`` are in the
@@ -26,8 +46,9 @@ Changelog for package kiapi_carla_bridge
   the same value to a running bridge. Starting the bridge from the GUI passes the toggle
   state as ``autopilot:=true`` or ``autopilot:=false``.
 
-* Teleoperation display object models: ``truck`` uses ``vehicle.ue4.chevrolet.impala`` and
-  ``pedestrian`` uses ``walker.pedestrian.0030``.
+* Teleoperation display object models: ``truck`` uses ``vehicle.ue4.chevrolet.impala``,
+  ``pedestrian`` uses ``walker.pedestrian.0030``, ``unknown`` uses ``vehicle.dodge.charger``
+  and ``bicycle`` uses ``vehicle.bh.crossbike``.
 * Removed ``config/osm/kiapi_260107/lanelet2_map.osm.bak``.
 * Image ``kiapi/carla_bridge:1.4.1``.
 

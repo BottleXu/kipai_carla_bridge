@@ -63,7 +63,13 @@ class CarlaSimpleBridge(Node):
         self.real_time_factor = float(self._param('real_time_factor', 0.0))
         self.tick_timeout = float(self._param('tick_timeout', 10.0))
         self.sensor_timeout = float(self._param('sensor_timeout', 1.0))
+        # CARLA role_name of the vehicle. It identifies the actor on the server.
         self.role_name = str(self._param('role_name', 'ego_vehicle'))
+        # Name used in ROS topics (/carla/<name>/...) and TF frames. A guest runs in its own ROS
+        # domain, so its topics and frames keep the usual ego_vehicle name while the CARLA
+        # role_name (guest_vehicle) stays different from the host vehicle.
+        operation = str(self._param('mode.operation', 'own') or 'own').strip().lower()
+        self.ros_role_name = 'ego_vehicle' if operation == 'guest' else self.role_name
         self.vehicle_filter = str(self._param('vehicle_filter', 'vehicle.lincoln.mkz'))
         self.spawn_point = str(self._param('spawn_point', '') or '')
         self.spawn_point_index = int(self._param('spawn_point_index', 0))
@@ -121,7 +127,7 @@ class CarlaSimpleBridge(Node):
                 self.mux_bind, self.mux_port, self.mux_lidar_port, self.get_logger(),
                 mode=self.mux_mode, host=self.mux_host)
 
-        self.topic_prefix = '/carla/' + self.role_name
+        self.topic_prefix = '/carla/' + self.ros_role_name
 
         self.clock_pub = self.create_bridge_publisher(Clock, '/clock', 10)
         self.odom_pub = self.create_bridge_publisher(Odometry, self.topic_prefix + '/odometry', 10)
@@ -335,7 +341,10 @@ class CarlaSimpleBridge(Node):
 
         if self.transform == 'publish':
             log.info('ego pose TF {}{} -> {}'.format(
-                self.pose_frame, ' ({})'.format(self.utm.description) if self.utm else '', self.role_name))
+                self.pose_frame, ' ({})'.format(self.utm.description) if self.utm else '', self.ros_role_name))
+        if self.ros_role_name != self.role_name:
+            log.info("ROS topics /carla/{}/..., TF frames '{}'; CARLA role_name '{}'".format(
+                self.ros_role_name, self.ros_role_name, self.role_name))
         elif self.transform == 'subscribe':
             log.info('ego pose from {}; no ego odometry and TF'.format(self.external_pose.description))
         else:
@@ -483,23 +492,52 @@ class CarlaSimpleBridge(Node):
         return configs
 
     def _spawn_lidar_groups(self, name, blueprint, attributes, angles, transform):
-        """One ray_cast actor per channel group of `angles`, sharing points_per_second by channel count."""
+        """One ray_cast actor per channel group of `angles`, sharing points_per_second by channel count.
+
+        All actors are spawned in one batch so that they start in the same simulation frame.
+        With sensor_tick spanning several frames, actors spawned one by one while another client
+        keeps ticking (guest mode) can start on different frames and then report on alternating
+        frames, so CompositeLidarSensor never sees one frame from every actor.
+        """
         groups = bridge_sensors.channel_groups(angles)
         points_per_second = float(attributes.get('points_per_second', blueprint.get_attribute(
             'points_per_second').as_int()))
+        library = self.world.get_blueprint_library()
+        batch = []
+        for upper, lower, channels in groups:
+            # A separate blueprint per command, with the attributes configured for this sensor.
+            group_bp = library.find(blueprint.id)
+            group_bp.set_attribute('role_name', name)
+            for key, value in attributes.items():
+                if group_bp.has_attribute(key):
+                    group_bp.set_attribute(key, str(value))
+            group_bp.set_attribute('channels', str(channels))
+            group_bp.set_attribute('upper_fov', str(upper))
+            group_bp.set_attribute('lower_fov', str(lower))
+            group_bp.set_attribute('points_per_second',
+                                   str(int(round(points_per_second * channels / len(angles)))))
+            batch.append(carla.command.SpawnActor(group_bp, transform, self.vehicle))
+
+        # do_tick=False: a guest must not tick the world, and the host ticks on its own.
+        responses = self.client.apply_batch_sync(batch, False)
+        spawned_ids = [response.actor_id for response in responses if not response.error]
+        errors = [response.error for response in responses if response.error]
         actors = []
-        try:
-            for upper, lower, channels in groups:
-                blueprint.set_attribute('channels', str(channels))
-                blueprint.set_attribute('upper_fov', str(upper))
-                blueprint.set_attribute('lower_fov', str(lower))
-                blueprint.set_attribute('points_per_second',
-                                        str(int(round(points_per_second * channels / len(angles)))))
-                actors.append(self.world.spawn_actor(blueprint, transform, attach_to=self.vehicle))
-        except RuntimeError:
-            for actor in actors:
-                actor.destroy()
-            raise
+        for actor_id in spawned_ids:
+            actor = None
+            for _ in range(50):
+                actor = self.world.get_actor(actor_id)
+                if actor is not None:
+                    break
+                time.sleep(0.05)
+            if actor is None:
+                errors.append('spawned lidar actor {} is not available'.format(actor_id))
+            else:
+                actors.append(actor)
+        if errors:
+            if spawned_ids:
+                self.client.apply_batch_sync([carla.command.DestroyActor(i) for i in spawned_ids], False)
+            raise RuntimeError("sensor '{}': failed to spawn lidar actors: {}".format(name, '; '.join(errors)))
         self.get_logger().info("sensor '{}': {} channels from {} ray_cast actors ({} single-channel)".format(
             name, len(angles), len(actors), sum(1 for g in groups if g[2] == 1)))
         return actors
@@ -517,7 +555,7 @@ class CarlaSimpleBridge(Node):
                 sensor_id = actor.attributes.get('role_name') or \
                     '{}_{}'.format(actor.type_id.split('.')[-1], actor.id)
                 relative = bridge_sensors.relative_ros_transform(vehicle_transform, actor.get_transform())
-                sensor = bridge_sensors.create_sensor(self, actor, sensor_id, self.role_name,
+                sensor = bridge_sensors.create_sensor(self, actor, sensor_id, self.ros_role_name,
                                                       self.topic_prefix, relative, owned=False)
                 if sensor is None:
                     log.info('existing sensor {} (id {}) not supported, skipped'.format(actor.type_id, actor.id))
@@ -543,11 +581,11 @@ class CarlaSimpleBridge(Node):
                     if bridge_sensors.sensor_class(type_id) is not bridge_sensors.LidarSensor:
                         raise ValueError("sensors.{}.channel_angles needs a sensor.lidar.ray_cast".format(name))
                     actors = self._spawn_lidar_groups(name, blueprint, attributes, angles, transform)
-                    sensor = bridge_sensors.CompositeLidarSensor(self, actors, name, self.role_name,
+                    sensor = bridge_sensors.CompositeLidarSensor(self, actors, name, self.ros_role_name,
                                                                  self.topic_prefix, relative, owned=True)
                 else:
                     actor = self.world.spawn_actor(blueprint, transform, attach_to=self.vehicle)
-                    sensor = bridge_sensors.create_sensor(self, actor, name, self.role_name,
+                    sensor = bridge_sensors.create_sensor(self, actor, name, self.ros_role_name,
                                                           self.topic_prefix, relative, owned=True)
                 self.sensors.append(sensor)
 
@@ -720,7 +758,7 @@ class CarlaSimpleBridge(Node):
 
         control = self.vehicle.get_control()
         status = CarlaEgoVehicleStatus()
-        status.header = make_header(self.role_name, stamp_sec)
+        status.header = make_header(self.ros_role_name, stamp_sec)
         status.velocity = float(np.linalg.norm(v_world))
         status.acceleration.linear.x = acceleration.x
         status.acceleration.linear.y = -acceleration.y
@@ -758,7 +796,7 @@ class CarlaSimpleBridge(Node):
     def _publish_ego_pose(self, pose, v_body, w_body, stamp_sec):
         odom = Odometry()
         odom.header = make_header(self.pose_frame, stamp_sec)
-        odom.child_frame_id = self.role_name
+        odom.child_frame_id = self.ros_role_name
         odom.pose.pose = pose
         odom.twist.twist.linear.x, odom.twist.twist.linear.y, odom.twist.twist.linear.z = \
             (float(v) for v in v_body)
@@ -769,7 +807,7 @@ class CarlaSimpleBridge(Node):
         if self.transform == 'publish':
             tf = TransformStamped()
             tf.header = odom.header
-            tf.child_frame_id = self.role_name
+            tf.child_frame_id = self.ros_role_name
             tf.transform = Transform()
             tf.transform.translation.x = pose.position.x
             tf.transform.translation.y = pose.position.y

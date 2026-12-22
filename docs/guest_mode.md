@@ -33,8 +33,13 @@ flowchart LR
   server -->|"snapshot, sensors"| hostBridge
 ```
 
-토픽(`/carla/<role>/...`), ego pose TF(`map -> <role>`), 센서 프레임(`<role>/<sensor>`)은 모두
-`role_name`으로 이름이 정해지므로, `role_name`만 다르면 호스트와 겹치지 않습니다.
+CARLA 서버에서 게스트 차량의 `role_name`은 `guest_vehicle`입니다. 호스트 차량 `ego_vehicle`과
+구분하기 위한 이름입니다.
+
+게스트의 ROS 토픽(`/carla/ego_vehicle/...`), ego pose TF(`map -> ego_vehicle`), 센서 프레임
+(`ego_vehicle/<sensor>`), 제어 토픽(`/carla/ego_vehicle/vehicle_control_cmd`)은 호스트와 같은
+`ego_vehicle` 이름을 씁니다. 게스트는 호스트와 다른 `ROS_DOMAIN_ID`에서 실행하므로 토픽 이름이
+같아도 겹치지 않습니다([ROS_DOMAIN_ID](#ros_domain_id)).
 
 `operation_mode:=guest`이면 launch가 `_guest` config를 고르고, config와 launch 인자에 상관없이
 `mode.operation: guest`, `num_vehicles: 0`, `num_walkers: 0`을 강제합니다. 그래서 config를 잘못 골라도
@@ -76,7 +81,8 @@ ros2 launch kiapi_carla_bridge kiapi_carla_bridge.launch.xml \
 ```
 mode: operation guest, transform publish direct; passive tick, own vehicle, world synchronous
 spawned ego vehicle 'guest_vehicle' vehicle.lincoln.mkz (id ...)
-sensor rgb_front (sensor.camera.rgb) -> /carla/guest_vehicle/rgb_front
+ROS topics /carla/ego_vehicle/..., TF frames 'ego_vehicle'; CARLA role_name 'guest_vehicle'
+sensor rgb_front (sensor.camera.rgb) -> /carla/ego_vehicle/rgb_front
 ```
 
 `mode`가 `world asynchronous`이면 호스트 브리지가 실행 중이 아닙니다. 이 상태로도 동작은 하지만
@@ -91,7 +97,7 @@ sensor rgb_front (sensor.camera.rgb) -> /carla/guest_vehicle/rgb_front
 | `namespace` | `guest` | 노드의 ROS namespace(`/guest/carla_simple_bridge`). 같은 ROS 도메인의 게스트끼리 달라야 함. 토픽(`/carla/<role>/...`, `/clock`, `/tf`)은 옮겨지지 않음 |
 | `host` | config | CARLA 서버 IP |
 | `port` | config | RPC 포트 (스트리밍은 `port + 1`) |
-| `role_name` | config (`guest_vehicle`) | 게스트 차량의 role_name. 서버 안에서 고유해야 함 |
+| `role_name` | config (`guest_vehicle`) | CARLA 서버에서 게스트 차량의 role_name. 서버 안에서 고유해야 함. ROS 토픽과 TF 프레임은 `ego_vehicle`을 씀 |
 | `spawn_point_index` | config (`16`) | 맵 spawn point 번호. 점유되어 있으면 다음 빈 지점 사용 |
 | `enable_control` | config | `vehicle_control_cmd`를 CARLA에 적용 |
 | `transform_mode` | config (`publish`) | `publish`, `subscribe`, `none`. [README Running modes](../README.md#3-running-modes) |
@@ -106,8 +112,9 @@ sensor rgb_front (sensor.camera.rgb) -> /carla/guest_vehicle/rgb_front
 
 ### 게스트가 둘 이상일 때
 
-게스트마다 `role_name`과 `spawn_point_index`를 다르게 줍니다. 같은 ROS 도메인에서 실행하면
-`namespace`도 다르게 줍니다.
+게스트마다 `role_name`과 `spawn_point_index`를 다르게 줍니다. 게스트의 토픽은 모두
+`/carla/ego_vehicle/...`이므로 게스트마다 다른 `ROS_DOMAIN_ID`를 씁니다. 노드 이름은
+`namespace`로 구분합니다.
 
 ```bash
 ros2 launch kiapi_carla_bridge kiapi_carla_bridge.launch.xml operation_mode:=guest vehicle:=mkz role_name:=guest_1 spawn_point_index:=16 namespace:=guest_1
@@ -128,8 +135,9 @@ ros2 launch kiapi_carla_bridge kiapi_carla_bridge.launch.xml operation_mode:=gue
 
 ### ROS_DOMAIN_ID
 
-호스트와 게스트가 같은 네트워크의 같은 `ROS_DOMAIN_ID`를 쓰면 서로의 토픽이 보입니다. 브리지 토픽
-자체는 `role_name`으로 나뉘지만 다음은 겹칩니다.
+게스트의 토픽은 `/carla/ego_vehicle/...`이므로, 호스트와 게스트가 같은 네트워크의 같은
+`ROS_DOMAIN_ID`를 쓰면 토픽이 겹칩니다. 게스트는 호스트와 다른 `ROS_DOMAIN_ID`를 씁니다.
+같은 도메인을 쓰면 다음도 겹칩니다.
 
 - `/clock`: 두 브리지가 같은 시뮬레이션 시간을 각각 발행합니다.
 - `/tf`, `/tf_static`: 프레임 이름은 다르지만 같은 토픽에 섞입니다.
@@ -148,15 +156,14 @@ ros2 launch kiapi_carla_bridge kiapi_carla_bridge.launch.xml operation_mode:=gue
 
 `carla_v0_10_0_lincoln_mkz_vehicle_launch`의 `vehicle_interface.launch.xml`과
 `carla_v0_10_0_lincoln_mkz_sensor_kit_launch`의 `sensing.launch.xml`은 브리지 토픽 접두어를
-`carla_topic_prefix` 인자(기본 `/carla/ego_vehicle`)로 받습니다. 게스트 차량에 연결하려면 Autoware를
-실행할 때 이 값을 바꿉니다.
+`carla_topic_prefix` 인자(기본 `/carla/ego_vehicle`)로 받습니다. 게스트도 `/carla/ego_vehicle/...`로
+발행하므로 이 기본값을 그대로 씁니다.
 
 ```bash
-ros2 launch autoware_launch autoware_carla_v0_10_0.launch.xml carla_topic_prefix:=/carla/guest_vehicle
+ros2 launch autoware_launch autoware_carla_v0_10_0.launch.xml
 ```
 
-센서 데이터는 sensing launch에서 sensor kit 프레임으로 다시 stamp되므로, 브리지의 센서 프레임 이름
-(`guest_vehicle/...`)은 Autoware에 영향을 주지 않습니다. 게스트 config는 호스트와 같은 차량
+브리지의 센서 프레임 이름도 `ego_vehicle/...`입니다. 게스트 config는 호스트와 같은 차량
 (`vehicle.lincoln.mkz`)과 센서 이름(`rgb_front`, `lidar`, `imu`, `gnss`)을 쓰므로 MKZ용 Autoware 설정을
 그대로 씁니다.
 

@@ -136,7 +136,7 @@ ros2 launch kiapi_carla_bridge kiapi_carla_bridge.launch.xml vehicle:=ioniq5 ope
 | 브리지 | `kiapi_carla_bridge.launch.xml` (`tracking_camera:=false gui:=false`) | **1) mode** `publish`/`subscribe`/`none` → **2) publish:** vehicle+param+TF → **3) subscribe:** source(`autoware`/`teleop`)+ID. operation·스폰 포인트. subscribe면 NPC 0 강제. **param `wired_rtsp_broadcast`:** CARLA PC broadcast — `host:=127.0.0.1` 강제, MediaMTX(:8554) 없으면 `docker_run_compose.sh mediamtx` 기동, mux로 `vehicle_control_cmd` 구독. **표시만이면 아래 표시 카드** |
 | RTSP stream | `kiapi_carla_rtsp_stream.launch.xml` (`carla_rtsp_stream_010`) | **원격 PC:** vehicle+param(기본 `wireless_rtsp_stream`). 연결 패널 `host`=CARLA PC. 센서 구독·재발행, 로컬 cmd → mux 중계 |
 | 트래킹 카메라 | `kiapi_carla_tracking_camera.launch.xml` (브리지 카드의 params_file) | view, 시점 조정, 자유 카메라 |
-| 게스트 브리지 | `kiapi_carla_bridge.launch.xml operation_mode:=guest vehicle:=mkz network:=wifi` | |
+| 게스트 브리지 | `kiapi_carla_bridge.launch.xml operation_mode:=guest` | **mode** `publish`/`subscribe`/`none` → **publish:** vehicle+config+TF → **subscribe:** source(`autoware`/`teleop`)+ID. 기본 vehicle `mkz`, config `wifi_guest`. **CARLA role_name** 입력란(기본 `guest_vehicle`)의 값을 `role_name:=`으로 전달. 비어 있거나 스폰 포즈 탭의 `role_name`과 같으면 실행하지 않음. ROS 토픽과 TF 프레임은 `/carla/ego_vehicle` |
 | teleop 표시 | `kiapi_carla_teleop_display.launch.xml` (브리지 카드의 params_file) | **표시만(센서 없음, 브리지 subscribe 불필요)**. display 토글·object_models, camera, **차량 추적**/**인프라 초점**, 시점·수동 카메라 |
 | Autoware 표시 | `kiapi_carla_autoware_display.launch.xml` (브리지 카드의 params_file) | **표시만(센서 없음, 브리지 subscribe 불필요)**. 표시 설정, `map_frame`, camera(`none`/`ego`)/view, 시점·자유 카메라 |
 | 네트워크 점검 | `carla_net_check_010` (1회) | 스트림 테스트(`--stream`, 브리지를 끄고 실행) |

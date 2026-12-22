@@ -182,7 +182,9 @@ COMMANDS = (
      pr.CommandSpec(r'carla_rtsp_stream_010( |$)', startup_sec=5.0)),
     ('tracking', '트래킹 카메라', '서버 화면(spectator)이 ego 차량을 따라감',
      pr.CommandSpec(r'carla_simple_tracking_camera_010( |$)', startup_sec=3.0)),
-    ('guest', '게스트 브리지', '다른 브리지가 tick하는 서버에 guest_vehicle 추가 (mkz/wifi_guest)',
+    ('guest', '게스트 브리지',
+     '다른 브리지가 tick하는 서버에 게스트 차량 추가. mode, vehicle, config, CARLA role_name 선택 '
+     '(기본 mkz/wifi_guest, role_name guest_vehicle). ROS 토픽은 /carla/ego_vehicle',
      pr.CommandSpec(r'carla_simple_bridge_node_010 .*__ns:=/guest', startup_sec=5.0)),
     ('teleop_display', 'teleop 표시',
      'teleop pose·장애물 표시만 (센서 없음). 브리지 subscribe 없이 이 카드만으로 충분',
@@ -1560,6 +1562,7 @@ class SpawnPoseWindow(QMainWindow):
         self._set_connection('offline', '오프라인')
         self._load_view_defaults()
         self._load_mode_defaults()
+        self._load_guest_mode_defaults()
         self.timer = QTimer(self)
         self.timer.timeout.connect(self._poll_events)
         self.timer.start(100)
@@ -2047,6 +2050,41 @@ class SpawnPoseWindow(QMainWindow):
         self.run_options['operation'].currentTextChanged.connect(self._refresh_run)
         toggle(bridge, 'from_spawn', '스폰 포인트에서 시작', row=3)
         self.run_options['from_spawn'].stateChanged.connect(lambda _state: self._refresh_run())
+        guest = self.cards['guest']
+        combo(guest, 'guest_transform', TRANSFORM_MODES, 'mode', row=0)
+        self.run_options['guest_transform'].setToolTip(
+            '게스트 차량의 mode.transform: publish CARLA→odometry/TF · subscribe 외부 pose→게스트 차량+센서 · '
+            'none odometry만')
+        self.run_options['guest_transform'].currentTextChanged.connect(self._refresh_run)
+        combo(guest, 'guest_vehicle', self.bridge_vehicles or ['mkz'], 'vehicle', row=1)
+        combo(guest, 'guest_param', [], 'config', row=1)
+        self.run_options['guest_vehicle'].setToolTip('게스트 차량 config 폴더: config/010/<vehicle>/')
+        self.run_options['guest_param'].setToolTip('config/010/<vehicle>/<config>.yaml (params_file)')
+        self._prefer_combo(self.run_options['guest_vehicle'], 'mkz')
+        self._fill_guest_params(prefer='wifi_guest')
+        combo(guest, 'guest_publish', PUBLISH_MODES, 'TF', row=1)
+        self.run_options['guest_publish'].setToolTip('publish: ego pose TF 방식 (docs/localization_modes.md)')
+        self.run_options['guest_publish'].currentTextChanged.connect(self._refresh_run)
+        combo(guest, 'guest_subscribe', SUBSCRIBE_SOURCES, 'source', row=2)
+        self.run_options['guest_subscribe'].setToolTip(
+            'subscribe 소스: autoware (/localization/kinematic_state), teleop (/server/display_out)')
+        self.run_options['guest_subscribe'].currentTextChanged.connect(self._refresh_run)
+        guest_vehicle_id = QSpinBox()
+        guest_vehicle_id.setRange(0, 255)
+        guest_vehicle_id.setValue(1)
+        guest_vehicle_id.setToolTip('source teleop: 따라갈 teleop 차량 ID')
+        guest_vehicle_id.valueChanged.connect(self._refresh_run)
+        self.run_options['guest_vehicle_id'] = guest.add_option(guest_vehicle_id, 'ID', row=2)
+        guest_role = QLineEdit('guest_vehicle')
+        guest_role.setMinimumWidth(130)
+        guest_role.setToolTip(
+            'CARLA 서버에서 게스트 차량의 role_name. 호스트 차량과 다른 이름을 입력하세요. '
+            'ROS 토픽과 TF 프레임은 /carla/ego_vehicle 이름을 사용합니다.')
+        guest_role.textChanged.connect(self._refresh_run)
+        self.run_options['guest_role_name'] = guest.add_option(guest_role, 'CARLA role_name', row=3)
+        self.run_options['guest_vehicle'].currentTextChanged.connect(self._on_guest_vehicle_changed)
+        self.run_options['guest_param'].currentTextChanged.connect(lambda _text: self._load_guest_mode_defaults())
+
         stream = self.cards['rtsp_stream']
         combo(stream, 'stream_vehicle', self.bridge_vehicles or ['ioniq5'], 'vehicle', row=0)
         combo(stream, 'stream_param', list_stream_params(self.bridge_vehicles[0] if self.bridge_vehicles else 'ioniq5')
@@ -3359,8 +3397,21 @@ class SpawnPoseWindow(QMainWindow):
             parts.append('view:=' + o['view'].currentText())
             parts += ['{}:={}'.format(k, _num(v)) for k, v in self.view_values['tracking'].items()]
         elif cid == 'guest':
-            parts = [launch + 'kiapi_carla_bridge.launch.xml', 'operation_mode:=guest', 'vehicle:=mkz', 'network:=wifi',
-                     'host:=' + q(host), 'port:=' + port]
+            guest_path = self._guest_config_path()
+            if not os.path.isfile(guest_path):
+                return None, '게스트 config가 없습니다: {}'.format(guest_path)
+            parts = [launch + 'kiapi_carla_bridge.launch.xml', 'operation_mode:=guest',
+                     'params_file:=' + q(guest_path), 'host:=' + q(host), 'port:=' + port]
+            guest_role = o['guest_role_name'].text().strip()
+            if not guest_role:
+                return None, '게스트 차량의 CARLA role_name을 입력하세요'
+            if guest_role == (role or 'ego_vehicle'):
+                return None, "게스트 차량의 CARLA role_name '{}'이 호스트 차량의 role_name과 같습니다".format(guest_role)
+            parts.append('role_name:=' + q(guest_role))
+            parts += self._guest_mode_args()
+            if o['guest_transform'].currentText() == 'subscribe':
+                parts += ['num_vehicles:=0', 'num_walkers:=0']
+            parts.append('tracking_camera:=false')
         elif cid == 'teleop_display':
             config = o['teleop_config'].text().strip()
             if not config:
@@ -3508,6 +3559,82 @@ class SpawnPoseWindow(QMainWindow):
         self._fill_bridge_params()
         self._load_view_defaults()
         self._load_mode_defaults()
+
+    def _fill_guest_params(self, prefer=None):
+        """Fill the guest config combo for the current guest vehicle folder."""
+        vehicle = self.run_options['guest_vehicle'].currentText()
+        box = self.run_options['guest_param']
+        params = list_bridge_params(vehicle) if vehicle else []
+        previous = prefer or box.currentText()
+        box.blockSignals(True)
+        box.clear()
+        box.addItems(params)
+        if previous and box.findText(previous) >= 0:
+            box.setCurrentText(previous)
+        else:
+            guest_params = [name for name in params if name.endswith('_guest')]
+            if guest_params:
+                box.setCurrentText(guest_params[0])
+            elif box.findText('default') >= 0:
+                box.setCurrentText('default')
+        box.blockSignals(False)
+
+    def _on_guest_vehicle_changed(self, _vehicle):
+        self._fill_guest_params()
+        self._load_guest_mode_defaults()
+
+    def _guest_config_path(self):
+        return bridge_config_path(self.run_options['guest_vehicle'].currentText(),
+                                  self.run_options['guest_param'].currentText() or 'default')
+
+    def _load_guest_mode_defaults(self):
+        """Guest card mode selections from the mode block of the chosen guest config."""
+        o = self.run_options
+        try:
+            mode = load_bridge_config(self._guest_config_path()).get('mode') or {}
+        except Exception:  # pylint: disable=broad-except
+            mode = {}
+        subscribe = mode.get('subscribe') or {}
+        found = {'guest_transform': (mode.get('transform'), TRANSFORM_MODES, 'publish'),
+                 'guest_publish': ((mode.get('publish') or {}).get('select'), PUBLISH_MODES, 'direct'),
+                 'guest_subscribe': (subscribe.get('select'), SUBSCRIBE_SOURCES, 'autoware')}
+        self.guest_mode_defaults = {}
+        for key, (value, items, default) in found.items():
+            value = str(value if value is not None else default).strip().lower()
+            self.guest_mode_defaults[key] = value if value in items else default
+            combo = o[key]
+            combo.blockSignals(True)
+            combo.setCurrentText(self.guest_mode_defaults[key])
+            combo.blockSignals(False)
+        try:
+            self.guest_mode_defaults['guest_vehicle_id'] = int((subscribe.get('teleop') or {}).get('vehicle_id', 1))
+        except (TypeError, ValueError):
+            self.guest_mode_defaults['guest_vehicle_id'] = 1
+        o['guest_vehicle_id'].blockSignals(True)
+        o['guest_vehicle_id'].setValue(self.guest_mode_defaults['guest_vehicle_id'])
+        o['guest_vehicle_id'].blockSignals(False)
+        self._refresh_run()
+
+    def _guest_mode_args(self):
+        """Launch arguments of the guest card mode selections."""
+        o = self.run_options
+        transform = o['guest_transform'].currentText()
+        args = ['transform_mode:={}'.format(transform)]
+        if transform == 'publish':
+            args.append('publish_mode:={}'.format(o['guest_publish'].currentText()))
+        elif transform == 'subscribe':
+            args.append('subscribe_source:={}'.format(o['guest_subscribe'].currentText()))
+            if o['guest_subscribe'].currentText() == 'teleop':
+                args.append('vehicle_id:={}'.format(o['guest_vehicle_id'].value()))
+        return args
+
+    def _update_guest_mode_visibility(self):
+        o = self.run_options
+        transform = o['guest_transform'].currentText()
+        self._set_option_visible(o['guest_publish'], transform == 'publish')
+        self._set_option_visible(o['guest_subscribe'], transform == 'subscribe')
+        self._set_option_visible(o['guest_vehicle_id'],
+                                 transform == 'subscribe' and o['guest_subscribe'].currentText() == 'teleop')
 
     def _on_stream_vehicle_changed(self, _vehicle):
         """Refresh stream param list when the stream card vehicle folder changes."""
@@ -3897,6 +4024,13 @@ class SpawnPoseWindow(QMainWindow):
             self.toggles['ego_autopilot'].setEnabled(
                 self.connected and o['transform'].currentText() != 'subscribe')
         self._update_bridge_mode_visibility()
+        self._update_guest_mode_visibility()
+        if self.cards['guest'].state not in ACTIVE_STATES:
+            guest_transform = o['guest_transform'].currentText()
+            o['guest_publish'].setEnabled(guest_transform == 'publish')
+            o['guest_subscribe'].setEnabled(guest_transform == 'subscribe')
+            o['guest_vehicle_id'].setEnabled(
+                guest_transform == 'subscribe' and o['guest_subscribe'].currentText() == 'teleop')
         for cid, button in self.camera_apply_buttons.items():
             button.setEnabled(snapshot[cid]['state'] in (pr.STARTING, pr.RUNNING))
         for cid, buttons in self.view_buttons.items():
