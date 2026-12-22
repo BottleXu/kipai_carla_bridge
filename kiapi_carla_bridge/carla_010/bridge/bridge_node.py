@@ -28,7 +28,7 @@ from rclpy.executors import ExternalShutdownException, MultiThreadedExecutor
 from rclpy.node import Node
 
 from carla_msgs.msg import CarlaEgoVehicleControl, CarlaEgoVehicleStatus
-from geometry_msgs.msg import Transform, TransformStamped
+from geometry_msgs.msg import Transform, TransformStamped, TwistStamped
 from nav_msgs.msg import Odometry
 from rosgraph_msgs.msg import Clock
 from tf2_msgs.msg import TFMessage
@@ -98,12 +98,19 @@ class CarlaSimpleBridge(Node):
         self.mux_lidar_port = int(self._param('mux.lidar_port', 8556))
         self.mux_lidar_transport = str(self._param('mux.lidar_transport', 'zstd') or 'zstd')
         self.mux_publish_local_dds = to_bool(self._param('mux.publish_local_dds', False))
+        self.mux_mode = str(self._param('mux.mode', 'listen') or 'listen').strip().lower()
+        self.mux_host = str(self._param('mux.host', '') or '').strip()
         self.mux = None
         if self.mux_enable:
             from kiapi_carla_bridge.carla_010.bridge import point_cloud_codec
             self.mux_lidar_transport = point_cloud_codec.require_transport(self.mux_lidar_transport)
+            if self.mux_mode not in ('listen', 'connect'):
+                raise ValueError("mux.mode must be 'listen' or 'connect', got {!r}".format(self.mux_mode))
+            if self.mux_mode == 'connect' and not self.mux_host:
+                raise ValueError('mux.mode connect needs mux.host (remote PC)')
             self.mux = sensor_mux.DualMuxServer(
-                self.mux_bind, self.mux_port, self.mux_lidar_port, self.get_logger())
+                self.mux_bind, self.mux_port, self.mux_lidar_port, self.get_logger(),
+                mode=self.mux_mode, host=self.mux_host)
 
         self.topic_prefix = '/carla/' + self.role_name
 
@@ -111,6 +118,8 @@ class CarlaSimpleBridge(Node):
         self.odom_pub = self.create_bridge_publisher(Odometry, self.topic_prefix + '/odometry', 10)
         self.status_pub = self.create_bridge_publisher(CarlaEgoVehicleStatus,
                                                        self.topic_prefix + '/vehicle_status', 10)
+        # geometry_msgs/TwistStamped in base_link, for consumers such as YABLOC input_vehicle_velocity.
+        self.velocity_pub = self.create_bridge_publisher(TwistStamped, self.topic_prefix + '/velocity', 10)
         self.tf_pub = self.create_bridge_publisher(TFMessage, '/tf', 100)
         self.static_tf_pub = self.create_bridge_publisher(TFMessage, '/tf_static', latched=True)
 
@@ -195,9 +204,14 @@ class CarlaSimpleBridge(Node):
                 raise RuntimeError('rtsp.enable: GStreamer elements missing: {} (install gstreamer1.0-plugins-'
                                    'base/good/bad/ugly, gstreamer1.0-rtsp, python3-gi)'.format(', '.join(missing)))
         if self.mux is not None:
-            self.get_logger().info(
-                'sensor mux small=:{} lidar=:{} transport={}'.format(
-                    self.mux_port, self.mux_lidar_port, self.mux_lidar_transport))
+            if self.mux_mode == 'connect':
+                self.get_logger().info(
+                    'sensor mux mode=connect host={} small=:{} lidar=:{} transport={}'.format(
+                        self.mux_host, self.mux_port, self.mux_lidar_port, self.mux_lidar_transport))
+            else:
+                self.get_logger().info(
+                    'sensor mux mode=listen small=:{} lidar=:{} transport={}'.format(
+                        self.mux_port, self.mux_lidar_port, self.mux_lidar_transport))
             self.mux.start()
 
     def _map_projector_info_path(self):
@@ -215,7 +229,12 @@ class CarlaSimpleBridge(Node):
         self.passive, self.attach = self.modes.passive, self.modes.attach
         self.attach_sensors, self.attach_timeout = self.modes.attach_sensors, self.modes.attach_timeout
         self.transform, self.publish = self.modes.transform, self.modes.publish
-        self.pose_frame = 'carla_truth' if self.publish == 'evaluate' else 'map'
+        # evaluate: carla_truth or osm_based_truth from mode.publish.evaluate.truth_source
+        if self.publish == 'evaluate':
+            self.pose_frame = ('osm_based_truth' if self.modes.evaluate_truth_source == 'osm_based_truth'
+                               else 'carla_truth')
+        else:
+            self.pose_frame = 'map'
         if self.transform == 'subscribe' and self.enable_control:
             log.info('mode.transform subscribe: vehicle_control_cmd is not applied')
             self.enable_control = False
@@ -233,7 +252,8 @@ class CarlaSimpleBridge(Node):
         self._check_transport()
         if self.publish in ('gnss', 'truth_utm'):
             self.utm = UtmProjector()
-        elif self.publish in OSM_PUBLISH_MODES:
+        elif (self.publish in OSM_PUBLISH_MODES or
+              (self.publish == 'evaluate' and self.modes.evaluate_truth_source == 'osm_based_truth')):
             self.utm = load_map_projector_info(self._map_projector_info_path())
         log.info('connecting to CARLA at {}:{}'.format(self.host, self.port))
         self.client = carla.Client(self.host, self.port)
@@ -274,13 +294,20 @@ class CarlaSimpleBridge(Node):
 
         self.sync = self.world.get_settings().synchronous_mode
         self.sim_time = self.world.get_snapshot().timestamp.elapsed_seconds
-        if self.publish in TRUTH_GEO_PUBLISH_MODES:
-            self.carla_map = self.world.get_map()
-            try:
-                self.geo_reference = load_opendrive_georeference(self.carla_map.to_opendrive())
-                log.info('mode.publish {}: ego position via {}'.format(self.publish, self.geo_reference.description))
-            except ValueError as e:
-                log.warn('mode.publish {}: {}; using carla.Map.transform_to_geolocation'.format(self.publish, e))
+        self.carla_map = self.world.get_map()
+        try:
+            self.geo_reference = load_opendrive_georeference(self.carla_map.to_opendrive())
+            if self.publish in TRUTH_GEO_PUBLISH_MODES or (self.publish == 'evaluate' and self.utm is not None):
+                log.info('mode.publish {} ({}): ego position via {}'.format(
+                    self.publish, self.pose_frame, self.geo_reference.description))
+            else:
+                log.info('GNSS NavSatFix via {}'.format(self.geo_reference.description))
+        except ValueError as e:
+            if self.publish in TRUTH_GEO_PUBLISH_MODES or (self.publish == 'evaluate' and self.utm is not None):
+                log.warn('mode.publish {}: {}; using carla.Map.transform_to_geolocation'.format(
+                    self.publish, e))
+            else:
+                log.warn('OpenDRIVE geoReference unavailable ({}); GNSS uses server lat/lon'.format(e))
         if self.transform == 'subscribe':
             self.external_pose = ExternalPose(self, self.world.get_map(), self.modes.subscribe)
         log.info('mode: {}; {} tick, {} vehicle, world {}'.format(
@@ -460,6 +487,8 @@ class CarlaSimpleBridge(Node):
                 self.sensors.append(sensor)
 
         for sensor in self.sensors:
+            if isinstance(sensor, bridge_sensors.GnssSensor):
+                sensor.geo_reference = self.geo_reference
             sensor.start(direct_publish=not self.sync)
             log.info('sensor {} ({}) -> {}'.format(sensor.sensor_id, sensor.actor.type_id, sensor.topic))
         self.gnss_sensor = next((s for s in self.sensors if isinstance(s, bridge_sensors.GnssSensor)), None)
@@ -603,11 +632,19 @@ class CarlaSimpleBridge(Node):
         v_body = rotation.T.dot(v_world)
         w_body = rotation.T.dot(w_world)
 
+        velocity_msg = TwistStamped()
+        velocity_msg.header = make_header('base_link', stamp_sec)
+        velocity_msg.twist.linear.x, velocity_msg.twist.linear.y, velocity_msg.twist.linear.z = \
+            (float(v) for v in v_body)
+        velocity_msg.twist.angular.x, velocity_msg.twist.angular.y, velocity_msg.twist.angular.z = \
+            (float(w) for w in w_body)
+        self.velocity_pub.publish(velocity_msg)
+
         if self.transform == 'subscribe':
             ego_pose = None
         elif self.publish in GNSS_PUBLISH_MODES:
             ego_pose = self._utm_pose(pose)
-        elif self.publish in TRUTH_GEO_PUBLISH_MODES:
+        elif self.publish in TRUTH_GEO_PUBLISH_MODES or (self.publish == 'evaluate' and self.utm is not None):
             ego_pose = self._truth_geo_pose(transform.location, pose)
         else:
             ego_pose = pose

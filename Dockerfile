@@ -2,9 +2,9 @@
 #
 #   cp <CARLA_1.0>/PythonAPI/carla/dist/carla-1.0-cp310-cp310-linux_x86_64.whl docker/
 #   docker compose -f docker/compose.yaml build
-#   docker build --build-context display_info_msgs=../display_info_msgs -t kiapi/carla_bridge:1.2.1 .   # without compose
+#   docker build --build-context display_info_msgs=../display_info_msgs -t kiapi/carla_bridge:1.4.0 .   # without compose
 #   docker build --build-context display_info_msgs=../display_info_msgs \
-#     --build-arg CARLA_VERSION=0.9.16 -t kiapi/carla_bridge:1.2.1-916 .              # 0.9.16 client (PyPI)
+#     --build-arg CARLA_VERSION=0.9.16 -t kiapi/carla_bridge:1.4.0-916 .              # 0.9.16 client (PyPI)
 #
 # The build context is this package; carla_msgs and carla_common are fetched from ros-bridge at the
 # commits used in carla_ws. display_info_msgs (teleoperation display) is not in a git repository, so it
@@ -24,6 +24,8 @@ SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 # carla_net_check route and ping; autoware_*_msgs: Autoware display; GStreamer: rtsp.enable (x264enc,
 # rtspclientsink) and carla_rtsp_stream_010 (rtspsrc, avdec_h264, jpegenc).
 # point-cloud-transport*: mux.lidar_transport zstd/draco (PointCloudCodec) for wired_rtsp_broadcast.
+# compressed-image-transport: RViz Image display on /carla/.../image (transport compressed) from
+# carla_rtsp_stream_010 CompressedImage topics.
 RUN apt-get update && apt-get install -y --no-install-recommends \
       python3-pip \
       python3-numpy \
@@ -42,6 +44,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       ros-${ROS_DISTRO}-point-cloud-transport-py \
       ros-${ROS_DISTRO}-zstd-point-cloud-transport \
       ros-${ROS_DISTRO}-draco-point-cloud-transport \
+      ros-${ROS_DISTRO}-compressed-image-transport \
       ros-${ROS_DISTRO}-rviz2 \
       python3-gi \
       gir1.2-gstreamer-1.0 \

@@ -68,6 +68,10 @@ Autoware 컨테이너(`autoware_universe`)에서 `autoware_carla_v0_10_0.launch.
   tick에 `apply_control`로 적용합니다.
 - 차량 상태: `/carla/ego_vehicle/odometry`와 `vehicle_status`로 Autoware의 `/vehicle/status/*`를
   발행합니다. 조향 상태는 `vehicle_status`의 `control.steer`에서 역산합니다.
+- 차량 속도: `/carla/ego_vehicle/velocity`에 `geometry_msgs/TwistStamped`를 발행합니다.
+  `header.frame_id`는 `base_link`이고, `twist.linear`와 `twist.angular`는 차체 좌표계 속도입니다.
+  `twist.linear.x`는 전진 방향 속도이며 후진하면 음수입니다. YABLOC의 `input_vehicle_velocity`에
+  연결할 수 있습니다. `mode.transform: subscribe`처럼 odometry를 발행하지 않는 경우에도 발행합니다.
 - 확인: `ros2 topic info -v /carla/ego_vehicle/vehicle_control_cmd`의 발행자가 `carla_vehicle_interface`
   하나여야 합니다. `/carla/ego_vehicle/vehicle_status`의 `control`에는 실제로 적용된 값이 나옵니다.
 

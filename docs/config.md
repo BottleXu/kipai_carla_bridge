@@ -238,7 +238,8 @@ for i, p in enumerate(c.get_world().get_map().get_spawn_points()): print(i, p.lo
 | `mode.attach.sensors` | `spawn` | `attach`, `passive_attach`: `spawn`은 config의 센서를 붙이고, `existing`은 차량에 이미 붙은 센서를 씀 |
 | `mode.attach.timeout` | `30.0` | `attach`, `passive_attach`에서 차량을 기다리는 시간 (벽시계) |
 | `mode.publish.select` | `direct` | `direct`, `evaluate`, `gnss`, `osm_based_gnss`, `truth_utm`, `osm_based_truth` |
-| `mode.publish.map_projector_info` | `""` | `osm_based_*`의 Autoware `map_projector_info.yaml`(필수). 상대 경로는 `share/kiapi_carla_bridge/config` 기준 |
+| `mode.publish.evaluate.truth_source` | `carla` | `evaluate`만: `carla`(`carla_truth`, CARLA XY) \| `osm_based_truth`(`osm_based_truth` 프레임, OSM XY) |
+| `mode.publish.map_projector_info` | `""` | `osm_based_*`와 `evaluate.truth_source osm_based_truth`에 필수. 상대 경로는 `share/kiapi_carla_bridge/config` 기준 |
 | `mode.subscribe.select` | `autoware` | `autoware`, `teleop` |
 | `mode.subscribe.stale_timeout` | `1.0` | 이보다 오래된 pose는 적용하지 않고 마지막 위치 유지 (벽시계) |
 | `mode.subscribe.z_offset` | `0.0` | 노면 위 높이 (m) |
@@ -269,14 +270,14 @@ for i, p in enumerate(c.get_world().get_map().get_spawn_points()): print(i, p.lo
 
 0.10.0 / 1.0 브리지만 지원합니다. 기본값은 모두 꺼져 있어 DDS로만 발행합니다. 켜면 브리지가 CARLA PC에서만
 시작합니다(`host`가 loopback이나 이 PC의 주소가 아니면 `ValueError`). 사용법은
-[README publish(rtsp)](../README.md#3b-publish-rtsp), 대역폭은 [네트워크 점검](network_check.md)을 보세요.
+[README 네트워크 연결](../README.md#3-network-connection), 대역폭은 [네트워크 점검](network_check.md)을 보세요.
 
 호스트 사이에는 DDS를 쓰지 않습니다. 역할별 경로:
 
 | 경로 | 포트(기본) | 내용 |
 |---|---|---|
 | RTSP (MediaMTX) | `8554` | RGB → H.264 |
-| mux **small** | `8555` | `/clock`, `/tf`, `/tf_static`, IMU, GNSS, CameraInfo, odometry, vehicle_status; **control uplink** |
+| mux **small** | `8555` | `/clock`, `/tf`, `/tf_static`, IMU, GNSS, CameraInfo, odometry, vehicle_status, velocity; **control uplink** |
 | mux **lidar** | `8556` | LiDAR만 (`PointCloud2` 또는 압축된 `CompressedPointCloud2`) |
 
 small과 lidar를 나누는 이유: 큰 PointCloud2 `sendall`이 `/clock`·IMU를 막지 않게 하기 위함입니다. stream 클라이언트는
@@ -287,6 +288,8 @@ small과 lidar를 나누는 이유: 큰 PointCloud2 `sendall`이 `/clock`·IMU�
     rtsp: {enable: true, url_host: "127.0.0.1", port: 8554, path_prefix: "carla", bitrate_kbps: 4000, key_int: 10}
     mux:
       enable: true
+      mode: listen          # listen | connect
+      host: ""              # remote PC when mode=connect
       bind: "0.0.0.0"
       port: 8555
       lidar_port: 8556
@@ -304,11 +307,17 @@ small과 lidar를 나누는 이유: 큰 PointCloud2 `sendall`이 `/clock`·IMU�
 | `rtsp.bitrate_kbps` | `4000` | 카메라당 H.264 비트레이트 (kbit/s) |
 | `rtsp.key_int` | `10` | IDR 프레임 간격(프레임). 수신 쪽은 연결 후 최대 이만큼 기다림 |
 | `mux.enable` | `false` | 카메라 외 토픽을 TCP sensor mux(small+lidar)로 송출하고 `vehicle_control_cmd`를 small로 받음 |
-| `mux.bind` | `0.0.0.0` | mux를 listen할 주소 |
+| `mux.mode` | `listen` | `listen`: 원격이 이 PC로 접속(기본). `connect`: 브리지가 `mux.host`로 접속(사설 IP CARLA → 공인 원격) |
+| `mux.host` | `""` | `mux.mode=connect`일 때 원격 PC IP. 보통 `rtsp.url_host`도 같은 주소(원격 MediaMTX) |
+| `mux.bind` | `0.0.0.0` | `mux.mode=listen`일 때 bind 주소 |
 | `mux.port` | `8555` | **small** 포트 (위 표) |
 | `mux.lidar_port` | `8556` | **lidar** 포트 (위 표) |
 | `mux.lidar_transport` | `zstd` | LiDAR 압축. **브리지(송신)에서만** 고름. 아래 표 |
 | `mux.publish_local_dds` | `false` | mux 토픽을 이 PC의 DDS에도 발행 |
+
+launch 인자 `mux_mode:=`, `mux_host:=`, `rtsp_url_host:=`로 위 값을 덮어쓸 수 있습니다. GUI **Connection** 탭에서
+Bridge role `Remote Connection` + Mode `client`(+ CARLA client IP / Server host)가 `mux_mode:=connect` 조합을 넣고,
+Mode `server`는 `mux_mode:=listen`을 넣습니다(시나리오 Case B/C — README §3).
 
 #### `mux.lidar_transport`
 
@@ -348,15 +357,20 @@ tick은 기다리지 않습니다. small 채널에서는 작은 프레임이 큰
 
 | 파라미터 | 기본값 | 설명 |
 |---|---|---|
-| `rtsp_host`, `rtsp_port`, `path_prefix` | `127.0.0.1`, `8554`, `carla` | CARLA PC의 RTSP 서버 (launch `host:=`가 `rtsp_host`, `mux_host`를 함께 바꿈) |
+| `rtsp_host`, `rtsp_port`, `path_prefix` | `127.0.0.1`, `8554`, `carla` | RTSP 서버. Mode client(dial): 상대 MediaMTX. Mode server(`mux_mode=listen`): 보통 `127.0.0.1`(이 PC) |
 | `mux_enable` | `true` | sensor mux 구독 |
-| `mux_host` | `127.0.0.1` | 브리지가 있는 CARLA PC |
+| `mux_mode` | `connect` | GUI Mode `client`→`connect`(dial). Mode `server`→`listen` |
+| `mux_bind` | `0.0.0.0` | `mux_mode=listen`일 때 bind 주소 |
+| `mux_host` | `127.0.0.1` | `mux_mode=connect`일 때 Server host(브리지/MediaMTX 쪽) |
 | `mux_port` | `8555` | small 포트 (`mux.port`와 같아야 함) |
 | `mux_lidar_port` | `8556` | lidar 포트 (`mux.lidar_port`와 같아야 함) |
 | `role_name` | `ego_vehicle` | 브리지와 같아야 함. 토픽 `/carla/<role>/<camera>/image/compressed`, frame_id `<role>/<camera>/optical` |
 | `cameras` | `["rgb_front"]` | 받을 RTSP 카메라 이름 (브리지 config의 RGB 카메라 이름) |
 | `jpeg_quality` | `80` | `CompressedImage` JPEG 품질 |
 | `control_topic` | `/carla/<role>/vehicle_control_cmd` | 이 PC에서 구독해 **small** mux로 브리지에 보낼 제어 토픽. `""`이면 끔 |
+
+launch `host:=`는 기본적으로 `rtsp_host`와 `mux_host`를 함께 바꿉니다. `mux_mode:=listen`이면 `mux_host`는
+덮지 않습니다(`rtsp_host:=127.0.0.1`을 따로 줄 수 있음).
 
 ## 센서
 

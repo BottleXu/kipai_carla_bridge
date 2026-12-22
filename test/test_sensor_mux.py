@@ -245,6 +245,47 @@ def test_dual_mux_client_uplink_uses_small_port():
         server.stop()
 
 
+def test_producer_connect_consumer_listen():
+    """Reverse TCP direction: consumer listens, producer dials out (CARLA → remote)."""
+    small_port = _free_port()
+    lidar_port = _free_port()
+    frames = []
+    controls = []
+    lock = threading.Lock()
+
+    def on_frame(*frame):
+        with lock:
+            frames.append(frame)
+
+    consumer = sensor_mux.DualMuxClient(
+        '', small_port, lidar_port, _Log(), on_frame, retry_seconds=0.1,
+        mode='listen', bind='127.0.0.1')
+    consumer.start()
+    producer = sensor_mux.DualMuxServer(
+        '0.0.0.0', small_port, lidar_port, _Log(),
+        mode='connect', host='127.0.0.1', retry_seconds=0.1)
+    producer.subscribe('/carla/ego_vehicle/vehicle_control_cmd', CarlaEgoVehicleControl, controls.append)
+    producer.start()
+    try:
+        assert _wait(producer.has_clients)
+        producer.send(sensor_mux.type_name(TFMessage), '/tf_static', serialize_message(TFMessage()),
+                      latched=True)
+        assert _wait(lambda: frames)
+        assert frames[0][1] == '/tf_static' and frames[0][2]
+        producer.send(sensor_mux.type_name(Imu), '/carla/ego_vehicle/imu', serialize_message(Imu()))
+        assert _wait(lambda: len(frames) >= 2)
+        assert frames[1][:3] == ('sensor_msgs/msg/Imu', '/carla/ego_vehicle/imu', False)
+        cmd = CarlaEgoVehicleControl(throttle=0.25, steer=0.1)
+        assert consumer.send(sensor_mux.type_name(CarlaEgoVehicleControl),
+                             '/carla/ego_vehicle/vehicle_control_cmd', serialize_message(cmd))
+        assert _wait(lambda: controls)
+        assert controls[0].throttle == pytest.approx(0.25)
+        assert controls[0].steer == pytest.approx(0.1)
+    finally:
+        producer.stop()
+        consumer.stop()
+
+
 def test_point_cloud_codec_round_trip():
     from kiapi_carla_bridge.carla_010.bridge import point_cloud_codec
     if not point_cloud_codec.available():

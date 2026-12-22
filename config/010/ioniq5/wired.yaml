@@ -1,7 +1,7 @@
 # CARLA 0.10.0 (UE5) config with vehicle.kiapi.ioniq5 and the sensor layout of the real KIAPI ioniq5
 # (KIAPI_ioniq5 sample_sensor_kit) for a wired gigabit link: the real sensor specs (VLS-128 class
 # lidar, 1920x1080 camera) at the same mount positions as 010/wifi_ioniq5.yaml.
-# Autoware: carla_v0_10_0_kiapi_ioniq5_sensor_kit with carla_network:=wired, map kiapi_260107_carla.
+# Autoware: carla_v0_10_0_kiapi_ioniq5_sensor_kit with carla_network:=wired, map kiapi_260107.
 # Select with: ros2 launch kiapi_carla_bridge kiapi_carla_bridge.launch.xml vehicle:=ioniq5 network:=wired
 /**:
   ros__parameters:
@@ -65,7 +65,7 @@
 
       # transform publish
       publish:
-        #   direct:   map -> ego_vehicle (CARLA world in ROS convention); matches the Autoware map kiapi_260107_carla
+        #   direct:   map -> ego_vehicle (CARLA world in ROS convention); matches the Autoware map kiapi_260107
         #   evaluate: map -> carla_truth (static identity), carla_truth -> ego_vehicle
         #             (ground truth next to a localization stack that publishes map -> base_link)
         #   gnss:     map -> ego_vehicle with map in UTM52N (EPSG:32652): position from the GNSS sensor

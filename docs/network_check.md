@@ -192,7 +192,7 @@ mux는 **small(`mux.port`)** 과 **lidar(`mux.lidar_port`)** 두 TCP로 나뉘�
 압축할 수 있습니다. LiDAR 행은 raw 상한이고 실제 점 수(스캔당 약 175000점 x 16 B x 10 Hz)로는 약
 224 Mbit/s입니다. 링크가 그보다 느리면 stream 쪽 `ros2 topic hz .../lidar`가 10 Hz가 아니라 수 Hz로
 떨어집니다. 무선에서는 LiDAR가 병목이므로 압축을 쓰거나 `points_per_second`/`sensor_tick`을 줄입니다.
-이 모드에서 `carla_net_check --stream`은 CARLA PC에서 실행해야 의미가 있습니다([README publish(rtsp)](../README.md#3b-publish-rtsp)).
+이 모드에서 `carla_net_check --stream`은 CARLA PC에서 실행해야 의미가 있습니다([README 네트워크 연결](../README.md#3-network-connection)).
 
 처리량이 부족할 때 줄일 항목(효과가 큰 순서):
 
