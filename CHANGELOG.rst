@@ -2,6 +2,35 @@
 Changelog for package kiapi_carla_bridge
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+1.4.1 (2026-12-22)
+------------------
+* Ego vehicle velocity: publish ``geometry_msgs/TwistStamped`` on
+  ``/carla/<role_name>/velocity`` (default ``/carla/ego_vehicle/velocity``).
+  ``header.frame_id`` is ``base_link``; ``twist.linear`` and ``twist.angular`` are in the
+  vehicle body frame, and ``twist.linear.x`` is negative while reversing. Intended for
+  consumers such as YABLOC ``input_vehicle_velocity``. Published also when ego odometry
+  is not published (``mode.transform: subscribe``). On CARLA 0.10 the topic is also sent
+  over the sensor mux small port. CARLA 0.10 and 0.9.16 bridges.
+
+* Ego vehicle CARLA autopilot: parameter ``autopilot`` (default ``false``) and launch
+  argument ``autopilot``. When enabled, the ego vehicle is registered with the Traffic
+  Manager on ``tm_port`` and drives with CARLA autopilot, and ``vehicle_control_cmd`` is
+  not applied. ``mode.transform: subscribe`` leaves autopilot off because ego physics is
+  disabled. An attached vehicle has autopilot turned off when the bridge stops.
+  The parameter can be changed while running with
+  ``ros2 param set /carla_simple_bridge autopilot true`` or ``false``; turning it off
+  applies ``vehicle_control_cmd`` again.
+
+* ``carla_gui`` traffic tab: **ego 차량 autopilot** toggle, independent of the bridge
+  config ``autopilot``. It switches autopilot on the ego vehicle on the server and sends
+  the same value to a running bridge. Starting the bridge from the GUI passes the toggle
+  state as ``autopilot:=true`` or ``autopilot:=false``.
+
+* Teleoperation display object models: ``truck`` uses ``vehicle.ue4.chevrolet.impala`` and
+  ``pedestrian`` uses ``walker.pedestrian.0030``.
+* Removed ``config/osm/kiapi_260107/lanelet2_map.osm.bak``.
+* Image ``kiapi/carla_bridge:1.4.1``.
+
 1.4.0 (2026-12-18)
 ------------------
 * GNSS ``NavSatFix``: recompute lat/lon/alt from the sensor transform and OpenDRIVE

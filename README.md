@@ -112,7 +112,7 @@ flowchart LR
 
 ### 2.b. docker
 
-이미지 `kiapi/carla_bridge:1.4.0`(약 1.5 GB)에는 ROS 2 Humble, carla 클라이언트,
+이미지 `kiapi/carla_bridge:1.4.1`(약 1.5 GB)에는 ROS 2 Humble, carla 클라이언트,
 `carla_msgs`/`carla_common`, `display_info_msgs`, Autoware 메시지, 이 패키지가 들어 있습니다.
 1.0 / 0.10.0 wheel을 `docker/`에 먼저 복사합니다. `display_info_msgs`는 옆 폴더
 `carla_ws/src/display_info_msgs`를 추가 빌드 컨텍스트로 넣습니다(compose가 자동 지정).
