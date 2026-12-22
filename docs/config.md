@@ -277,7 +277,7 @@ for i, p in enumerate(c.get_world().get_map().get_spawn_points()): print(i, p.lo
 | 경로 | 포트(기본) | 내용 |
 |---|---|---|
 | RTSP (MediaMTX) | `8554` | RGB → H.264 |
-| mux **small** | `8555` | `/clock`, `/tf`, `/tf_static`, IMU, GNSS, CameraInfo, odometry, vehicle_status; **control uplink** |
+| mux **small** | `8555` | `/clock`, `/tf`, `/tf_static`, IMU, GNSS, CameraInfo, odometry, vehicle_status, velocity; **control uplink** |
 | mux **lidar** | `8556` | LiDAR만 (`PointCloud2` 또는 압축된 `CompressedPointCloud2`) |
 
 small과 lidar를 나누는 이유: 큰 PointCloud2 `sendall`이 `/clock`·IMU를 막지 않게 하기 위함입니다. stream 클라이언트는

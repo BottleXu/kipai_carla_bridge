@@ -28,7 +28,7 @@ from rclpy.executors import ExternalShutdownException, MultiThreadedExecutor
 from rclpy.node import Node
 
 from carla_msgs.msg import CarlaEgoVehicleControl, CarlaEgoVehicleStatus
-from geometry_msgs.msg import Transform, TransformStamped
+from geometry_msgs.msg import Transform, TransformStamped, TwistStamped
 from nav_msgs.msg import Odometry
 from rosgraph_msgs.msg import Clock
 from tf2_msgs.msg import TFMessage
@@ -118,6 +118,8 @@ class CarlaSimpleBridge(Node):
         self.odom_pub = self.create_bridge_publisher(Odometry, self.topic_prefix + '/odometry', 10)
         self.status_pub = self.create_bridge_publisher(CarlaEgoVehicleStatus,
                                                        self.topic_prefix + '/vehicle_status', 10)
+        # geometry_msgs/TwistStamped in base_link, for consumers such as YABLOC input_vehicle_velocity.
+        self.velocity_pub = self.create_bridge_publisher(TwistStamped, self.topic_prefix + '/velocity', 10)
         self.tf_pub = self.create_bridge_publisher(TFMessage, '/tf', 100)
         self.static_tf_pub = self.create_bridge_publisher(TFMessage, '/tf_static', latched=True)
 
@@ -629,6 +631,14 @@ class CarlaSimpleBridge(Node):
         w_world = np.array([math.radians(angular.x), -math.radians(angular.y), -math.radians(angular.z)])
         v_body = rotation.T.dot(v_world)
         w_body = rotation.T.dot(w_world)
+
+        velocity_msg = TwistStamped()
+        velocity_msg.header = make_header('base_link', stamp_sec)
+        velocity_msg.twist.linear.x, velocity_msg.twist.linear.y, velocity_msg.twist.linear.z = \
+            (float(v) for v in v_body)
+        velocity_msg.twist.angular.x, velocity_msg.twist.angular.y, velocity_msg.twist.angular.z = \
+            (float(w) for w in w_body)
+        self.velocity_pub.publish(velocity_msg)
 
         if self.transform == 'subscribe':
             ego_pose = None
