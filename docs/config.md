@@ -93,6 +93,7 @@ launch 인자 `host`, `port`, `town`, `role_name`, `spawn_point_index`, `num_veh
 | `operation_mode` | `mode.operation` |
 | `transform_mode` | `mode.transform` |
 | `publish_mode` | `mode.publish.select` |
+| `truth_source` | `mode.publish.evaluate.truth_source` |
 | `subscribe_source` | `mode.subscribe.select` |
 | `attach_sensors` | `mode.attach.sensors` |
 | `vehicle_id` | `mode.subscribe.teleop.vehicle_id` |
@@ -239,8 +240,8 @@ for i, p in enumerate(c.get_world().get_map().get_spawn_points()): print(i, p.lo
 | `mode.attach.sensors` | `spawn` | `attach`, `passive_attach`: `spawn`은 config의 센서를 붙이고, `existing`은 차량에 이미 붙은 센서를 씀 |
 | `mode.attach.timeout` | `30.0` | `attach`, `passive_attach`에서 차량을 기다리는 시간 (벽시계) |
 | `mode.publish.select` | `direct` | `direct`, `evaluate`, `gnss`, `osm_based_gnss`, `truth_utm`, `osm_based_truth` |
-| `mode.publish.evaluate.truth_source` | `carla` | `evaluate`만: `carla`(`carla_truth`, CARLA XY) \| `osm_based_truth`(`osm_based_truth` 프레임, OSM XY) |
-| `mode.publish.map_projector_info` | `""` | `osm_based_*`와 `evaluate.truth_source osm_based_truth`에 필수. 상대 경로는 `share/kiapi_carla_bridge/config` 기준 |
+| `mode.publish.evaluate.truth_source` | `direct` | `evaluate`만: `direct`, `gnss`, `osm_based_gnss`, `truth_utm`, `osm_based_truth`. `map` 좌표계와 truth pose를 그 방식으로 계산. 브리지는 `map` → `truth`, `map` → `gnss`를 발행하고 `map` → `<role>`은 로컬라이제이션이 발행 |
+| `mode.publish.map_projector_info` | `""` | `osm_based_*`와 `evaluate.truth_source` `osm_based_gnss`/`osm_based_truth`에 필수. 상대 경로는 `share/kiapi_carla_bridge/config` 기준 |
 | `mode.subscribe.select` | `autoware` | `autoware`, `teleop` |
 | `mode.subscribe.stale_timeout` | `1.0` | 이보다 오래된 pose는 적용하지 않고 마지막 위치 유지 (벽시계) |
 | `mode.subscribe.z_offset` | `0.0` | 노면 위 높이 (m) |

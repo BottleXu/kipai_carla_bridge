@@ -14,7 +14,9 @@
        description="mode.operation: own | attach | passive_attach | guest (guest: joins a server another bridge ticks, reads the _guest config, see docs/guest_mode.md)"/>
   <arg name="transform_mode" default="" description="mode.transform: publish | subscribe (010) | none"/>
   <arg name="publish_mode" default=""
-       description="mode.publish.select: direct (map) | evaluate (carla_truth or osm_based_truth via mode.publish.evaluate.truth_source) | gnss (map in UTM52N) | osm_based_gnss (map in the OSM map frame of map_projector_info) | truth_utm, osm_based_truth (like gnss, osm_based_gnss with the ground truth position, no GNSS sensor)"/>
+       description="mode.publish.select: direct (map) | evaluate (map -> truth and map -> gnss; truth_source picks the map frame) | gnss (map in UTM52N) | osm_based_gnss (map in the OSM map frame of map_projector_info) | truth_utm, osm_based_truth (like gnss, osm_based_gnss with the ground truth position, no GNSS sensor)"/>
+  <arg name="truth_source" default=""
+       description="mode.publish.evaluate.truth_source: direct | gnss | osm_based_gnss | truth_utm | osm_based_truth (evaluate only)"/>
   <arg name="subscribe_source" default="" description="mode.subscribe.select: autoware | teleop"/>
   <arg name="attach_sensors" default="" description="mode.attach.sensors: spawn | existing"/>
   <arg name="vehicle_id" default="" description="mode.subscribe.teleop.vehicle_id: teleop vehicle to follow"/>
@@ -72,6 +74,7 @@
     <param name="$(eval '&quot;mode.operation&quot; if &quot;$(var operation_mode)&quot; else &quot;unset.mode.operation&quot;')" value="$(var operation_mode)"/>
     <param name="$(eval '&quot;mode.transform&quot; if &quot;$(var transform_mode)&quot; else &quot;unset.mode.transform&quot;')" value="$(var transform_mode)"/>
     <param name="$(eval '&quot;mode.publish.select&quot; if &quot;$(var publish_mode)&quot; else &quot;unset.mode.publish.select&quot;')" value="$(var publish_mode)"/>
+    <param name="$(eval '&quot;mode.publish.evaluate.truth_source&quot; if &quot;$(var truth_source)&quot; else &quot;unset.mode.publish.evaluate.truth_source&quot;')" value="$(var truth_source)"/>
     <param name="$(eval '&quot;mode.subscribe.select&quot; if &quot;$(var subscribe_source)&quot; else &quot;unset.mode.subscribe.select&quot;')" value="$(var subscribe_source)"/>
     <param name="$(eval '&quot;mode.attach.sensors&quot; if &quot;$(var attach_sensors)&quot; else &quot;unset.mode.attach.sensors&quot;')" value="$(var attach_sensors)"/>
     <param name="$(eval '&quot;mode.subscribe.teleop.vehicle_id&quot; if &quot;$(var vehicle_id)&quot; else &quot;unset.mode.subscribe.teleop.vehicle_id&quot;')" value="$(var vehicle_id)"/>

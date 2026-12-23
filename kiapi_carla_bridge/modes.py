@@ -5,7 +5,8 @@ The config keeps the settings of every option; the select keys pick one:
   mode.operation         own | attach | passive_attach | guest
   mode.transform         publish | subscribe | none
   mode.publish.select    direct | evaluate | gnss | osm_based_gnss | truth_utm | osm_based_truth
-  mode.publish.evaluate.truth_source  carla | osm_based_truth  (evaluate only)
+  mode.publish.evaluate.truth_source  direct | gnss | osm_based_gnss | truth_utm | osm_based_truth
+                                      (evaluate only; map frame and truth pose of that publish mode)
   mode.subscribe.select  autoware | teleop
 Only the selected blocks are read and validated.
 """
@@ -25,7 +26,7 @@ TRUTH_GEO_PUBLISH_MODES = ('truth_utm', 'osm_based_truth')
 GEO_PUBLISH_MODES = GNSS_PUBLISH_MODES + TRUTH_GEO_PUBLISH_MODES
 OSM_PUBLISH_MODES = ('osm_based_gnss', 'osm_based_truth')
 PUBLISH_MODES = ('direct', 'evaluate') + GEO_PUBLISH_MODES
-EVALUATE_TRUTH_SOURCES = ('carla', 'osm_based_truth')
+EVALUATE_TRUTH_SOURCES = ('direct',) + GEO_PUBLISH_MODES
 ATTACH_SENSORS = ('spawn', 'existing')
 SUBSCRIBE_SOURCES = ('autoware', 'teleop')
 SUBSCRIBE_MAP_FRAMES = ('osm', 'utm', 'carla')
@@ -78,18 +79,24 @@ def resolve_modes(param):
         attach_timeout = float(param('mode.attach.timeout', 30.0))
 
     transform = _choice(param, 'mode.transform', 'publish', TRANSFORM_MODES)
-    publish, evaluate_truth_source, map_projector_info, subscribe = None, 'carla', '', None
+    publish, evaluate_truth_source, map_projector_info, subscribe = None, 'direct', '', None
     if transform == 'publish':
         publish = _choice(param, 'mode.publish.select', 'direct', PUBLISH_MODES)
         if publish == 'evaluate':
-            evaluate_truth_source = _choice(param, 'mode.publish.evaluate.truth_source', 'carla',
-                                            EVALUATE_TRUTH_SOURCES)
-        if publish in OSM_PUBLISH_MODES or (publish == 'evaluate' and evaluate_truth_source == 'osm_based_truth'):
+            # 'carla' was the old name of the CARLA world frame (direct).
+            raw_source = str(param('mode.publish.evaluate.truth_source', 'direct')).strip().lower()
+            if raw_source == 'carla':
+                raw_source = 'direct'
+            if raw_source not in EVALUATE_TRUTH_SOURCES:
+                raise ValueError('mode.publish.evaluate.truth_source must be one of {}, got {!r}'.format(
+                    ' | '.join(EVALUATE_TRUTH_SOURCES), raw_source))
+            evaluate_truth_source = raw_source
+        if publish in OSM_PUBLISH_MODES or (publish == 'evaluate' and evaluate_truth_source in OSM_PUBLISH_MODES):
             map_projector_info = _typed(param('mode.publish.map_projector_info', ''), str)
             if not map_projector_info:
                 if publish == 'evaluate':
-                    raise ValueError("mode.publish.evaluate.truth_source 'osm_based_truth' needs "
-                                     'mode.publish.map_projector_info')
+                    raise ValueError("mode.publish.evaluate.truth_source '{}' needs "
+                                     'mode.publish.map_projector_info'.format(evaluate_truth_source))
                 raise ValueError("mode.publish.select '{}' needs mode.publish.map_projector_info".format(publish))
         elif publish == 'evaluate':
             # Keep declaring the param so configs can list map_projector_info next to evaluate.

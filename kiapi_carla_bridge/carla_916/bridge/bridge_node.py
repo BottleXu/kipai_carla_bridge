@@ -35,7 +35,8 @@ from rosgraph_msgs.msg import Clock
 from kiapi_carla_bridge.carla_916.bridge import sensors as bridge_sensors
 from kiapi_carla_bridge.carla_916.bridge.sensors import make_header, make_transform_stamped, to_stamp
 from kiapi_carla_bridge.carla_916.bridge.traffic import Traffic
-from kiapi_carla_bridge.geo import UtmProjector, load_map_projector_info, load_opendrive_georeference
+from kiapi_carla_bridge.geo import (UtmProjector, load_map_projector_info, load_opendrive_georeference,
+                                    utm_pose_to_carla_pose)
 from kiapi_carla_bridge.modes import (GNSS_PUBLISH_MODES, OSM_PUBLISH_MODES, TRUTH_GEO_PUBLISH_MODES, describe,
                                       resolve_modes, to_bool)
 
@@ -109,6 +110,7 @@ class CarlaSimpleBridge(Node):
         self.sensors = []
         self.gnss_sensor = None
         self.utm = None
+        self.utm_to_carla = None
         self.carla_map = None
         self.geo_reference = None
         self.traffic = None
@@ -140,11 +142,8 @@ class CarlaSimpleBridge(Node):
         self.passive, self.attach = self.modes.passive, self.modes.attach
         self.attach_sensors, self.attach_timeout = self.modes.attach_sensors, self.modes.attach_timeout
         self.transform, self.publish = self.modes.transform, self.modes.publish
-        if self.publish == 'evaluate':
-            self.pose_frame = ('osm_based_truth' if self.modes.evaluate_truth_source == 'osm_based_truth'
-                               else 'carla_truth')
-        else:
-            self.pose_frame = 'map'
+        # evaluate publishes map -> truth and map -> gnss; localization publishes map -> ego.
+        self.pose_frame = 'map'
         if self.autopilot and self.enable_control:
             self.get_logger().info('autopilot: vehicle_control_cmd is not applied')
         # The subscription stays available so vehicle_control_cmd can be applied again if autopilot
@@ -158,10 +157,10 @@ class CarlaSimpleBridge(Node):
     def setup(self):
         log = self.get_logger()
         self._resolve_modes()
-        if self.publish in ('gnss', 'truth_utm'):
+        pose_source = self.modes.evaluate_truth_source if self.publish == 'evaluate' else self.publish
+        if pose_source in ('gnss', 'truth_utm') or (self.publish == 'evaluate' and pose_source == 'direct'):
             self.utm = UtmProjector()
-        elif (self.publish in OSM_PUBLISH_MODES or
-              (self.publish == 'evaluate' and self.modes.evaluate_truth_source == 'osm_based_truth')):
+        elif pose_source in OSM_PUBLISH_MODES:
             self.utm = load_map_projector_info(self._map_projector_info_path())
         log.info('connecting to CARLA at {}:{}'.format(self.host, self.port))
         self.client = carla.Client(self.host, self.port)
@@ -201,13 +200,17 @@ class CarlaSimpleBridge(Node):
         self.carla_map = self.world.get_map()
         try:
             self.geo_reference = load_opendrive_georeference(self.carla_map.to_opendrive())
-            if self.publish in TRUTH_GEO_PUBLISH_MODES or (self.publish == 'evaluate' and self.utm is not None):
+            if self.utm is not None:
+                self.utm_to_carla = self.geo_reference.utm_to_carla(self.utm.epsg)
+            if (self.publish in TRUTH_GEO_PUBLISH_MODES or
+                    (self.publish == 'evaluate' and self.modes.evaluate_truth_source != 'direct')):
                 log.info('mode.publish {} ({}): ego position via {}'.format(
                     self.publish, self.pose_frame, self.geo_reference.description))
             else:
                 log.info('GNSS NavSatFix via {}'.format(self.geo_reference.description))
         except ValueError as e:
-            if self.publish in TRUTH_GEO_PUBLISH_MODES or (self.publish == 'evaluate' and self.utm is not None):
+            if (self.publish in TRUTH_GEO_PUBLISH_MODES or
+                    (self.publish == 'evaluate' and self.modes.evaluate_truth_source != 'direct')):
                 log.warn('mode.publish {}: {}; using carla.Map.transform_to_geolocation'.format(
                     self.publish, e))
             else:
@@ -216,7 +219,11 @@ class CarlaSimpleBridge(Node):
             describe(self.modes), 'passive' if self.passive else 'own', 'attach' if self.attach else 'own',
             'synchronous' if self.sync else 'asynchronous'))
 
-        if self.transform == 'publish':
+        if self.transform == 'publish' and self.publish == 'evaluate':
+            log.info('evaluate TF map -> truth ({}), map -> gnss{}; map -> {} from localization'.format(
+                self.modes.evaluate_truth_source,
+                ' ({})'.format(self.utm.description) if self.utm else '', self.role_name))
+        elif self.transform == 'publish':
             log.info('ego pose TF {}{} -> {}'.format(
                 self.pose_frame, ' ({})'.format(self.utm.description) if self.utm else '', self.role_name))
         else:
@@ -389,18 +396,19 @@ class CarlaSimpleBridge(Node):
             sensor.start(direct_publish=not self.sync)
             log.info('sensor {} ({}) -> {}'.format(sensor.sensor_id, sensor.actor.type_id, sensor.topic))
         self.gnss_sensor = next((s for s in self.sensors if isinstance(s, bridge_sensors.GnssSensor)), None)
-        if self.publish in GNSS_PUBLISH_MODES:
+        if self.publish in GNSS_PUBLISH_MODES or self.publish == 'evaluate':
             if self.gnss_sensor is None:
                 raise ValueError("mode.publish '{}' needs a sensor.other.gnss sensor".format(self.publish))
-            log.info('mode.publish {}: ego pose from sensor {}'.format(self.publish, self.gnss_sensor.sensor_id))
+            if self.publish == 'evaluate':
+                log.info('mode.publish evaluate: map -> gnss from sensor {}'.format(self.gnss_sensor.sensor_id))
+            else:
+                log.info('mode.publish {}: ego pose from sensor {}'.format(self.publish, self.gnss_sensor.sensor_id))
         self._send_static_tfs()
 
     def _send_static_tfs(self):
         # The rclpy StaticTransformBroadcaster latches only the last message, so every
         # static transform has to go out in a single sendTransform call.
         static_tfs = []
-        if self.publish == 'evaluate':
-            static_tfs.append(make_transform_stamped('map', self.pose_frame, Transform(), self.sim_time))
         for sensor in self.sensors:
             static_tfs.extend(sensor.static_transforms(self.sim_time))
         if static_tfs:
@@ -430,7 +438,7 @@ class CarlaSimpleBridge(Node):
                 # The ego pose goes out before the camera/LiDAR data of the same frame. The GNSS based
                 # publish modes only wait for the GNSS sensor first, so that they use this frame's fix.
                 delta = snapshot.timestamp.delta_seconds
-                gnss_first = self.sync and self.publish in GNSS_PUBLISH_MODES
+                gnss_first = self.sync and (self.publish in GNSS_PUBLISH_MODES or self.publish == 'evaluate')
                 if gnss_first:
                     self.gnss_sensor.update(frame, self.sim_time, delta, self.sensor_timeout)
                 self._publish_vehicle(snapshot)
@@ -524,9 +532,12 @@ class CarlaSimpleBridge(Node):
             (float(w) for w in w_body)
         self.velocity_pub.publish(velocity_msg)
 
-        if self.publish in GNSS_PUBLISH_MODES:
+        if self.publish == 'evaluate':
+            self._publish_evaluate(transform, pose, v_body, w_body, stamp_sec)
+            ego_pose = None
+        elif self.publish in GNSS_PUBLISH_MODES:
             ego_pose = self._utm_pose(pose)
-        elif self.publish in TRUTH_GEO_PUBLISH_MODES or (self.publish == 'evaluate' and self.utm is not None):
+        elif self.publish in TRUTH_GEO_PUBLISH_MODES:
             ego_pose = self._truth_geo_pose(transform.location, pose)
         else:
             ego_pose = pose
@@ -550,6 +561,41 @@ class CarlaSimpleBridge(Node):
         status.control.manual_gear_shift = control.manual_gear_shift
         self.status_pub.publish(status)
 
+    def _pose_from_source(self, source, transform, carla_pose):
+        """Pose of `source` (a publish mode other than evaluate) in that mode's map frame."""
+        if source in GNSS_PUBLISH_MODES:
+            return self._utm_pose(carla_pose)
+        if source in TRUTH_GEO_PUBLISH_MODES:
+            return self._truth_geo_pose(transform.location, carla_pose)
+        return carla_pose
+
+    def _gnss_map_pose(self, carla_pose):
+        """GNSS vehicle pose in the evaluate map frame, or None before the first fix."""
+        utm_pose = self._utm_pose(carla_pose)
+        if utm_pose is None or self.modes.evaluate_truth_source != 'direct':
+            return utm_pose
+        if self.utm_to_carla is None or self.geo_reference is None:
+            self.get_logger().warn('mode.publish evaluate: OpenDRIVE geoReference unavailable, '
+                                   'no map -> gnss in CARLA coordinates', throttle_duration_sec=5.0)
+            return None
+        return utm_pose_to_carla_pose(utm_pose, self.utm, self.utm_to_carla, float(self.geo_reference.offset[2]))
+
+    def _publish_evaluate(self, transform, carla_pose, v_body, w_body, stamp_sec):
+        """Odometry of truth, and TF map -> truth plus map -> gnss. Localization publishes map -> ego."""
+        truth_pose = self._pose_from_source(self.modes.evaluate_truth_source, transform, carla_pose)
+        gnss_pose = self._gnss_map_pose(carla_pose)
+        if truth_pose is not None:
+            self._publish_odometry(truth_pose, v_body, w_body, stamp_sec, 'truth')
+        if self.transform != 'publish':
+            return
+        transforms = []
+        if truth_pose is not None:
+            transforms.append(self._pose_transform('map', 'truth', truth_pose, stamp_sec))
+        if gnss_pose is not None:
+            transforms.append(self._pose_transform('map', 'gnss', gnss_pose, stamp_sec))
+        if transforms:
+            self.tf_broadcaster.sendTransform(transforms)
+
     def _utm_pose(self, truth_pose):
         """Ego pose in UTM (minus the map origin) from the latest GNSS fix, or None before the first fix."""
         fix = self.gnss_sensor.latest_fix
@@ -570,10 +616,10 @@ class CarlaSimpleBridge(Node):
             latitude, longitude, altitude = geo.latitude, geo.longitude, geo.altitude
         return self.utm.vehicle_pose(latitude, longitude, altitude, truth_pose.orientation, (0.0, 0.0, 0.0))
 
-    def _publish_ego_pose(self, pose, v_body, w_body, stamp_sec):
+    def _publish_odometry(self, pose, v_body, w_body, stamp_sec, child_frame):
         odom = Odometry()
         odom.header = make_header(self.pose_frame, stamp_sec)
-        odom.child_frame_id = self.role_name
+        odom.child_frame_id = child_frame
         odom.pose.pose = pose
         odom.twist.twist.linear.x, odom.twist.twist.linear.y, odom.twist.twist.linear.z = \
             (float(v) for v in v_body)
@@ -581,16 +627,22 @@ class CarlaSimpleBridge(Node):
             (float(w) for w in w_body)
         self.odom_pub.publish(odom)
 
+    def _pose_transform(self, parent, child, pose, stamp_sec):
+        tf = TransformStamped()
+        tf.header = make_header(parent, stamp_sec)
+        tf.child_frame_id = child
+        tf.transform = Transform()
+        tf.transform.translation.x = pose.position.x
+        tf.transform.translation.y = pose.position.y
+        tf.transform.translation.z = pose.position.z
+        tf.transform.rotation = pose.orientation
+        return tf
+
+    def _publish_ego_pose(self, pose, v_body, w_body, stamp_sec):
+        self._publish_odometry(pose, v_body, w_body, stamp_sec, self.role_name)
         if self.transform == 'publish':
-            tf = TransformStamped()
-            tf.header = odom.header
-            tf.child_frame_id = self.role_name
-            tf.transform = Transform()
-            tf.transform.translation.x = pose.position.x
-            tf.transform.translation.y = pose.position.y
-            tf.transform.translation.z = pose.position.z
-            tf.transform.rotation = pose.orientation
-            self.tf_broadcaster.sendTransform(tf)
+            self.tf_broadcaster.sendTransform(
+                self._pose_transform(self.pose_frame, self.role_name, pose, stamp_sec))
 
     # ------------------------------------------------------------------ control
 

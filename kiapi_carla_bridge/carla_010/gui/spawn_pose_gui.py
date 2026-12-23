@@ -67,7 +67,8 @@ from kiapi_carla_bridge.carla_010.gui import traffic_control as tc
 from kiapi_carla_bridge.carla_010.teleoperation.display_config import (
     DEFAULT_DISPLAY, DEFAULT_OBJECT_MODELS, OBJECT_LABELS,
 )
-from kiapi_carla_bridge.modes import PUBLISH_MODES, SUBSCRIBE_MAP_FRAMES, SUBSCRIBE_SOURCES, TRANSFORM_MODES
+from kiapi_carla_bridge.modes import (EVALUATE_TRUTH_SOURCES, PUBLISH_MODES, SUBSCRIBE_MAP_FRAMES,
+                                      SUBSCRIBE_SOURCES, TRANSFORM_MODES)
 
 TELEOP_DISPLAY_KEYS = tuple(DEFAULT_DISPLAY.keys())
 TELEOP_NULL_MODEL = '(none)'
@@ -2026,6 +2027,10 @@ class SpawnPoseWindow(QMainWindow):
         combo(bridge, 'publish', PUBLISH_MODES, 'TF', row=1)
         self.run_options['publish'].setToolTip(BRIDGE_MODE_OPTIONS[1][2])
         self.run_options['publish'].currentTextChanged.connect(self._refresh_run)
+        combo(bridge, 'truth_source', EVALUATE_TRUTH_SOURCES, 'truth', row=1)
+        self.run_options['truth_source'].setToolTip(
+            'evaluate: map 좌표계와 truth pose를 계산하는 방식 (direct, gnss, osm_based_gnss, truth_utm, osm_based_truth)')
+        self.run_options['truth_source'].currentTextChanged.connect(self._refresh_run)
 
         # 3) subscribe: source (autoware / teleop) + teleop vehicle ID
         combo(bridge, 'subscribe', SUBSCRIBE_SOURCES, 'source', row=2)
@@ -2065,6 +2070,10 @@ class SpawnPoseWindow(QMainWindow):
         combo(guest, 'guest_publish', PUBLISH_MODES, 'TF', row=1)
         self.run_options['guest_publish'].setToolTip('publish: ego pose TF 방식 (docs/localization_modes.md)')
         self.run_options['guest_publish'].currentTextChanged.connect(self._refresh_run)
+        combo(guest, 'guest_truth_source', EVALUATE_TRUTH_SOURCES, 'truth', row=1)
+        self.run_options['guest_truth_source'].setToolTip(
+            'evaluate: map 좌표계와 truth pose를 계산하는 방식')
+        self.run_options['guest_truth_source'].currentTextChanged.connect(self._refresh_run)
         combo(guest, 'guest_subscribe', SUBSCRIBE_SOURCES, 'source', row=2)
         self.run_options['guest_subscribe'].setToolTip(
             'subscribe 소스: autoware (/localization/kinematic_state), teleop (/server/display_out)')
@@ -3595,9 +3604,14 @@ class SpawnPoseWindow(QMainWindow):
         except Exception:  # pylint: disable=broad-except
             mode = {}
         subscribe = mode.get('subscribe') or {}
+        publish = mode.get('publish') or {}
+        truth = str(((publish.get('evaluate') or {}).get('truth_source') or 'direct')).strip().lower()
+        if truth == 'carla':
+            truth = 'direct'
         found = {'guest_transform': (mode.get('transform'), TRANSFORM_MODES, 'publish'),
-                 'guest_publish': ((mode.get('publish') or {}).get('select'), PUBLISH_MODES, 'direct'),
-                 'guest_subscribe': (subscribe.get('select'), SUBSCRIBE_SOURCES, 'autoware')}
+                 'guest_publish': (publish.get('select'), PUBLISH_MODES, 'direct'),
+                 'guest_subscribe': (subscribe.get('select'), SUBSCRIBE_SOURCES, 'autoware'),
+                 'guest_truth_source': (truth, EVALUATE_TRUTH_SOURCES, 'direct')}
         self.guest_mode_defaults = {}
         for key, (value, items, default) in found.items():
             value = str(value if value is not None else default).strip().lower()
@@ -3622,6 +3636,8 @@ class SpawnPoseWindow(QMainWindow):
         args = ['transform_mode:={}'.format(transform)]
         if transform == 'publish':
             args.append('publish_mode:={}'.format(o['guest_publish'].currentText()))
+            if o['guest_publish'].currentText() == 'evaluate':
+                args.append('truth_source:={}'.format(o['guest_truth_source'].currentText()))
         elif transform == 'subscribe':
             args.append('subscribe_source:={}'.format(o['guest_subscribe'].currentText()))
             if o['guest_subscribe'].currentText() == 'teleop':
@@ -3632,6 +3648,8 @@ class SpawnPoseWindow(QMainWindow):
         o = self.run_options
         transform = o['guest_transform'].currentText()
         self._set_option_visible(o['guest_publish'], transform == 'publish')
+        self._set_option_visible(o['guest_truth_source'],
+                                 transform == 'publish' and o['guest_publish'].currentText() == 'evaluate')
         self._set_option_visible(o['guest_subscribe'], transform == 'subscribe')
         self._set_option_visible(o['guest_vehicle_id'],
                                  transform == 'subscribe' and o['guest_subscribe'].currentText() == 'teleop')
@@ -3792,10 +3810,15 @@ class SpawnPoseWindow(QMainWindow):
         except Exception:  # pylint: disable=broad-except
             mode = {}  # _read_view_defaults already logged the unreadable file
         subscribe = mode.get('subscribe') or {}
+        publish = mode.get('publish') or {}
+        truth = str(((publish.get('evaluate') or {}).get('truth_source') or 'direct')).strip().lower()
+        if truth == 'carla':
+            truth = 'direct'
         found = {'operation': mode.get('operation'), 'transform': mode.get('transform'),
-                 'publish': (mode.get('publish') or {}).get('select'), 'subscribe': subscribe.get('select')}
+                 'publish': publish.get('select'), 'subscribe': subscribe.get('select'),
+                 'truth_source': truth}
         items = {'operation': BRIDGE_OPERATIONS, 'transform': TRANSFORM_MODES, 'publish': PUBLISH_MODES,
-                 'subscribe': SUBSCRIBE_SOURCES}
+                 'subscribe': SUBSCRIBE_SOURCES, 'truth_source': EVALUATE_TRUTH_SOURCES}
         for key, default, _ in BRIDGE_MODE_OPTIONS:
             value = str(found[key] if found[key] is not None else default).strip().lower()
             self.mode_defaults[key] = value if value in items[key] else default
@@ -3803,6 +3826,11 @@ class SpawnPoseWindow(QMainWindow):
             combo.blockSignals(True)
             combo.setCurrentText(self.mode_defaults[key])
             combo.blockSignals(False)
+        truth = str(found['truth_source'] or 'direct').strip().lower()
+        self.mode_defaults['truth_source'] = truth if truth in EVALUATE_TRUTH_SOURCES else 'direct'
+        o['truth_source'].blockSignals(True)
+        o['truth_source'].setCurrentText(self.mode_defaults['truth_source'])
+        o['truth_source'].blockSignals(False)
         try:
             self.mode_defaults['vehicle_id'] = int((subscribe.get('teleop') or {}).get('vehicle_id', 1))
         except (TypeError, ValueError):
@@ -3830,7 +3858,11 @@ class SpawnPoseWindow(QMainWindow):
                 used.append('vehicle_id')
         names = {'operation': 'operation_mode', 'transform': 'transform_mode', 'publish': 'publish_mode',
                  'subscribe': 'subscribe_source', 'vehicle_id': 'vehicle_id'}
-        return ['{}:={}'.format(names[key], selected[key]) for key in used if selected[key] != self.mode_defaults[key]]
+        args = ['{}:={}'.format(names[key], selected[key]) for key in used if selected[key] != self.mode_defaults[key]]
+        if (selected['transform'] == 'publish' and o['publish'].currentText() == 'evaluate' and
+                o['truth_source'].currentText() != self.mode_defaults.get('truth_source', 'direct')):
+            args.append('truth_source:={}'.format(o['truth_source'].currentText()))
+        return args
 
     @staticmethod
     def _set_option_visible(widget, visible):
@@ -3850,6 +3882,7 @@ class SpawnPoseWindow(QMainWindow):
         self._set_option_visible(o['vehicle'], needs_ego)
         self._set_option_visible(o['param'], needs_ego)
         self._set_option_visible(o['publish'], is_publish)
+        self._set_option_visible(o['truth_source'], is_publish and o['publish'].currentText() == 'evaluate')
         self._set_option_visible(o['subscribe'], is_subscribe)
         self._set_option_visible(o['vehicle_id'],
                                  is_subscribe and o['subscribe'].currentText() == 'teleop')
@@ -4018,6 +4051,7 @@ class SpawnPoseWindow(QMainWindow):
         if self.cards['bridge'].state not in ACTIVE_STATES:
             transform = o['transform'].currentText()
             o['publish'].setEnabled(transform == 'publish')
+            o['truth_source'].setEnabled(transform == 'publish' and o['publish'].currentText() == 'evaluate')
             o['subscribe'].setEnabled(transform == 'subscribe')
             o['vehicle_id'].setEnabled(transform == 'subscribe' and o['subscribe'].currentText() == 'teleop')
         if 'ego_autopilot' in self.toggles:
@@ -4028,6 +4062,8 @@ class SpawnPoseWindow(QMainWindow):
         if self.cards['guest'].state not in ACTIVE_STATES:
             guest_transform = o['guest_transform'].currentText()
             o['guest_publish'].setEnabled(guest_transform == 'publish')
+            o['guest_truth_source'].setEnabled(
+                guest_transform == 'publish' and o['guest_publish'].currentText() == 'evaluate')
             o['guest_subscribe'].setEnabled(guest_transform == 'subscribe')
             o['guest_vehicle_id'].setEnabled(
                 guest_transform == 'subscribe' and o['guest_subscribe'].currentText() == 'teleop')

@@ -70,6 +70,35 @@ class UtmProjector:
         return pose
 
 
+def utm_pose_to_carla_pose(utm_pose, projector, utm_to_carla, offset_z=0.0):
+    """
+    Vehicle pose in the projector UTM frame (origin subtracted) -> CARLA world pose in ROS convention.
+
+    Inverse of UtmProjector.vehicle_pose followed by the map frame of mode.publish direct:
+    position through utm_to_carla, z = altitude - OpenDRIVE offset z, orientation turned back by
+    the grid convergence that vehicle_pose applied.
+    """
+    easting = float(utm_pose.position.x) + float(projector.origin[0])
+    northing = float(utm_pose.position.y) + float(projector.origin[1])
+    altitude = float(utm_pose.position.z) + float(projector.origin[2])
+    carla_x, carla_y = utm_to_carla(easting, northing)
+    latitude, longitude = projector.to_geodetic(easting, northing)
+    gamma = projector.convergence(latitude, longitude)
+    orientation = utm_pose.orientation
+    rotation = axangle2mat([0.0, 0.0, 1.0], gamma).dot(
+        quat2mat([orientation.w, orientation.x, orientation.y, orientation.z]))
+    quat = mat2quat(rotation)
+
+    pose = Pose()
+    # ROS map of direct: x = CARLA x, y = -CARLA y, z = CARLA z.
+    pose.position.x = float(carla_x)
+    pose.position.y = float(-carla_y)
+    pose.position.z = float(altitude - offset_z)
+    pose.orientation.w, pose.orientation.x, pose.orientation.y, pose.orientation.z = \
+        (float(v) for v in quat)
+    return pose
+
+
 class OpenDriveGeoReference:
     """
     CARLA location -> (latitude, longitude, altitude) from the OpenDRIVE header of the map:

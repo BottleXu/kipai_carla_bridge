@@ -76,10 +76,9 @@
       # transform publish
       publish:
         #   direct:   map -> ego_vehicle (CARLA world in ROS convention); matches the Autoware map kiapi_260107
-        #   evaluate: map -> <truth> (static identity), <truth> -> ego_vehicle
-        #             evaluate.truth_source carla -> carla_truth (CARLA XY)
-        #             evaluate.truth_source osm_based_truth -> osm_based_truth (OSM XY; needs map_projector_info)
-        #             (ground truth next to a localization stack that publishes map -> base_link)
+        #   evaluate: map -> truth and map -> gnss (vehicle origin). map -> ego_vehicle comes from localization.
+        #             truth_source picks the map frame and the truth pose: direct | gnss | osm_based_gnss |
+        #             truth_utm | osm_based_truth. Needs a sensor.other.gnss sensor.
         #   gnss:     map -> ego_vehicle with map in UTM52N (EPSG:32652): position from the GNSS sensor
         #             (lat/lon/alt, mount offset removed), orientation from CARLA rotated by the UTM
         #             grid convergence. Needs a sensor.other.gnss sensor.
@@ -89,11 +88,11 @@
         #             with the geoReference and offset of the OpenDRIVE header) instead of the GNSS fix:
         #             always the current frame, no wait for the GNSS sensor, no noise. No GNSS sensor needed.
         #   osm_based_truth: like osm_based_gnss with the truth_utm position (direct map -> ego)
-        # odometry header.frame_id is carla_truth / osm_based_truth with evaluate, map otherwise.
+        # odometry header.frame_id is map. evaluate child_frame_id is truth; otherwise the role name.
         select: "evaluate"
         evaluate:
-          truth_source: "osm_based_truth"   # carla | osm_based_truth
-        # Autoware map_projector_info.yaml for osm_based_* and evaluate(truth_source osm_based_truth).
+          truth_source: "osm_based_truth"   # direct | gnss | osm_based_gnss | truth_utm | osm_based_truth
+        # Autoware map_projector_info.yaml for osm_based_* and evaluate truth_source osm_based_*.
         # Relative paths are resolved against share/kiapi_carla_bridge/config.
         map_projector_info: "osm/kiapi_260107/map_projector_info.yaml"
 

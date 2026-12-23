@@ -251,6 +251,8 @@ transform 모드와 독립적으로 조합됩니다. `guest`는 [게스트 모�
 
 ego pose TF 방식은 `publish_mode`(`mode.publish.select`)로 고릅니다 →
 [로컬라이제이션 모드](docs/localization_modes.md).
+`evaluate`는 로컬라이제이션 평가용입니다. 브리지는 `map` → `truth`와 `map` → `gnss`를 발행하고,
+`map` → `ego_vehicle`은 로컬라이제이션이 발행합니다. truth 좌표계는 `truth_source`로 고릅니다.
 
 ### 4.b. publish (rtsp)
 
@@ -387,7 +389,7 @@ scripts/docker_run_compose.sh launch \
 | 문서 | 내용 |
 |---|---|
 | [config 설정](docs/config.md) | config 위치·이름, launch에서 고르기, 파라미터, 센서, RTSP/mux |
-| [로컬라이제이션 모드](docs/localization_modes.md) | `mode.publish.select` 6모드, `transform none`, TF, 좌표 변환 |
+| [로컬라이제이션 모드](docs/localization_modes.md) | `mode.publish.select` 6모드, `evaluate`의 truth/gnss TF, `transform none`, 좌표 변환 |
 | [네트워크 점검](docs/network_check.md) | `carla_net_check`, 대역폭 가이드 |
 | [게스트 모드](docs/guest_mode.md) | 다른 브리지가 tick하는 서버에 내 차량 추가 (0.10.0) |
 | [teleop 표시](docs/teleop_display.md) | `/server/display_out` → CARLA 표시 (센서 없음) |
